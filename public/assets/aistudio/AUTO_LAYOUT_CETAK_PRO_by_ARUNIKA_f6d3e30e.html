@@ -1,0 +1,2045 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>AUTO LAYOUT CETAK PRO by ARUNIKA</title>
+
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eff6ff',
+                            100: '#dbeafe',
+                            500: '#3b82f6',
+                            600: '#2563eb',
+                            700: '#1d4ed8',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <!-- PDF.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+    <!-- pdf-lib -->
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+
+    <style>
+        /* Tinggi layar penuh modern untuk HP & PC */
+        html, body {
+            height: 100%;
+            height: 100dvh;
+            overflow: hidden;
+        }
+
+        /* Latar belakang area kerja kanvas */
+        .workspace-bg {
+            background-color: #f1f5f9;
+            background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        /* Safe area untuk iPhone Safari & Android gesture bar */
+        .safe-bottom {
+            padding-bottom: env(safe-area-inset-bottom, 0px);
+        }
+
+        /* Scrollbar halus */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Mencegah auto-zoom di iOS Safari saat input fokus */
+        @media (max-width: 1023px) {
+            input[type="number"],
+            input[type="text"],
+            select {
+                font-size: 16px !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased flex flex-col">
+
+    <!-- Header Atas Ringkas -->
+    <header class="bg-white border-b border-slate-200 shrink-0 z-30">
+        <div class="max-w-[1600px] mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                    <i data-lucide="layout-grid" class="w-5 h-5"></i>
+                </div>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        <h1 class="text-sm sm:text-base font-bold text-slate-900 leading-tight truncate tracking-tight">AUTO LAYOUT CETAK PRO</h1>
+                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-50 text-brand-700 border border-brand-200 tracking-wide">by ARUNIKA</span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 hidden sm:block">Skala 1:1 & Custom • PDF Vektor Lossless & PNG Transparan 300 DPI</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+                <!-- Tombol Ekspor Cepat Khusus Desktop -->
+                <div class="hidden lg:flex items-center gap-2">
+                    <button id="btnQuickPDF" type="button" disabled class="min-h-[38px] px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold flex items-center gap-1.5 transition shadow-sm disabled:opacity-40 disabled:cursor-not-allowed">
+                        <i data-lucide="file-down" class="w-4 h-4"></i>
+                        PDF 1:1
+                    </button>
+                    <button id="btnQuickPNG" type="button" disabled class="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm disabled:opacity-40 disabled:cursor-not-allowed">
+                        <i data-lucide="image-down" class="w-4 h-4 text-slate-500"></i>
+                        PNG 300 DPI
+                    </button>
+                </div>
+
+                <!-- Badge Status -->
+                <span id="headerStatusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                    <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+                    Siap
+                </span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Konten Utama: Split-Screen di Desktop, 3 Tab Penuh di Mobile -->
+    <main class="flex-1 min-h-0 max-w-[1600px] w-full mx-auto flex flex-col lg:flex-row overflow-hidden">
+
+        <!-- Sidebar Kiri (Desktop: Selalu tampil & scrollable | Mobile: Menampilkan Tab Pengaturan ATAU Tab Ekspor) -->
+        <aside id="leftSidebar" class="w-full lg:w-[400px] xl:w-[430px] bg-white lg:border-r border-slate-200 flex-1 lg:flex-none lg:h-full overflow-y-auto shrink-0">
+            <div class="p-4 sm:p-5 space-y-6 pb-8">
+
+                <!-- PANEL TAB 1 (MOBILE): PENGATURAN -->
+                <div id="panelSettings" class="space-y-6">
+
+                    <!-- 1. File Desain -->
+                    <section class="space-y-3">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2 text-slate-900 font-semibold text-sm">
+                                <i data-lucide="file-up" class="w-4 h-4 text-brand-600"></i>
+                                <h2>1. File Desain</h2>
+                            </div>
+                            <span id="fileTypeBadge" class="hidden px-2 py-0.5 rounded-full text-[11px] font-semibold bg-brand-50 text-brand-700 border border-brand-200">PNG</span>
+                        </div>
+
+                        <!-- Dropzone -->
+                        <div id="dropZone" class="relative border-2 border-dashed border-slate-300 hover:border-brand-500 rounded-2xl p-4 text-center cursor-pointer transition bg-slate-50/70 hover:bg-brand-50/30">
+                            <input id="fileInput" type="file" accept="image/png,image/jpeg,application/pdf,.png,.jpg,.jpeg,.pdf" class="hidden">
+
+                            <div id="uploadPrompt" class="space-y-1.5 py-2">
+                                <div class="w-11 h-11 rounded-full bg-white border border-slate-200 flex items-center justify-center mx-auto shadow-sm text-slate-500">
+                                    <i data-lucide="upload-cloud" class="w-5 h-5"></i>
+                                </div>
+                                <p class="text-xs sm:text-sm text-slate-600">
+                                    <span class="font-semibold text-brand-600">Ketuk untuk unggah</span> atau seret file
+                                </p>
+                                <p class="text-[11px] text-slate-400">PDF (Vektor), PNG (Transparan), atau JPG</p>
+                            </div>
+
+                            <!-- Info File Terupload -->
+                            <div id="fileInfoCard" class="hidden text-left">
+                                <div class="flex items-center gap-3">
+                                    <img id="thumbImg" src="" alt="Pratinjau" class="w-14 h-14 object-contain rounded-xl border border-slate-200 bg-slate-100 shrink-0 p-1">
+                                    <div class="min-w-0 flex-1">
+                                        <p id="fileNameDisplay" class="text-xs font-bold text-slate-900 truncate">-</p>
+                                        <p id="fileDimDisplay" class="text-[11px] text-slate-500 mt-0.5">-</p>
+                                        <p id="fileMetaSource" class="text-[11px] text-brand-600 font-medium mt-0.5 truncate">-</p>
+                                    </div>
+                                    <button id="btnRemoveFile" type="button" title="Hapus File" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition shrink-0">
+                                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Fallback DPI jika PNG/JPG tanpa metadata -->
+                        <div id="fallbackDpiBox" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
+                            <div class="flex items-start gap-2">
+                                <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5"></i>
+                                <label for="fallbackDpiSelect" class="text-xs font-medium text-amber-800 leading-snug">
+                                    Metadata DPI tidak ditemukan. Pilih <strong>Asumsi DPI Asli</strong>:
+                                </label>
+                            </div>
+                            <select id="fallbackDpiSelect" class="w-full min-h-[44px] rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 outline-none">
+                                <option value="300" selected>300 DPI (Standar Cetak)</option>
+                                <option value="150">150 DPI (Menengah)</option>
+                                <option value="96">96 DPI (Layar Windows)</option>
+                                <option value="72">72 DPI (Web / Desain Lama)</option>
+                            </select>
+                        </div>
+
+                        <!-- Tombol Contoh Desain Transparan -->
+                        <button id="btnUseSample" type="button" class="w-full min-h-[44px] py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 text-slate-700 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition">
+                            <i data-lucide="sparkles" class="w-4 h-4 text-amber-500 shrink-0"></i>
+                            Muat Contoh Desain (10 × 7 cm @ 300 DPI)
+                        </button>
+                    </section>
+
+                    <hr class="border-slate-100">
+
+                    <!-- 2. Ukuran Cetak File (Asli 1:1 vs Custom) -->
+                    <section class="space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 text-slate-900 font-semibold text-sm">
+                                <i data-lucide="ruler" class="w-4 h-4 text-brand-600"></i>
+                                <h2>2. Ukuran Cetak File</h2>
+                            </div>
+                            <span id="effectiveDpiBadge" class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border">
+                                300 DPI
+                            </span>
+                        </div>
+
+                        <div class="grid grid-cols-2 p-1 rounded-xl bg-slate-100 border border-slate-200/80 gap-1">
+                            <button id="tabSizeOriginal" type="button" class="min-h-[40px] py-1.5 px-2 rounded-lg text-xs font-semibold transition bg-white text-brand-700 shadow-sm">
+                                Ikut Ukuran Asli (1:1)
+                            </button>
+                            <button id="tabSizeCustom" type="button" class="min-h-[40px] py-1.5 px-2 rounded-lg text-xs font-semibold transition text-slate-600 hover:text-slate-900">
+                                Ukuran Custom (cm)
+                            </button>
+                        </div>
+
+                        <!-- Info Asli -->
+                        <div id="panelSizeOriginal" class="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 flex items-center gap-2">
+                            <i data-lucide="lock" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+                            <span id="originalSizeText" class="text-xs font-semibold text-emerald-800 truncate">Belum ada file dimuat</span>
+                        </div>
+
+                        <!-- Panel Custom -->
+                        <div id="panelSizeCustom" class="hidden space-y-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label for="customItemW" class="block text-xs font-medium text-slate-600 mb-1">Lebar File (cm)</label>
+                                    <input id="customItemW" type="number" step="0.1" min="0.5" value="10" class="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none">
+                                </div>
+                                <div>
+                                    <label for="customItemH" class="block text-xs font-medium text-slate-600 mb-1">Tinggi File (cm)</label>
+                                    <input id="customItemH" type="number" step="0.1" min="0.5" value="7" class="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none">
+                                </div>
+                            </div>
+
+                            <div class="flex items-center justify-between gap-2">
+                                <button id="btnLockRatio" type="button" class="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition bg-brand-50 text-brand-700 border-brand-200">
+                                    <i id="lockRatioIcon" data-lucide="link" class="w-3.5 h-3.5"></i>
+                                    <span id="lockRatioText">Kunci Rasio: Aktif</span>
+                                </button>
+                                <button id="btnResetOriginal" type="button" class="min-h-[40px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 transition">
+                                    <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                                    Reset Asli
+                                </button>
+                            </div>
+                        </div>
+                    </section>
+
+                    <hr class="border-slate-100">
+
+                    <!-- 3. Media & Penataan -->
+                    <section class="space-y-3">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2 text-slate-900 font-semibold text-sm">
+                                <i data-lucide="maximize" class="w-4 h-4 text-brand-600"></i>
+                                <h2>3. Media & Tata Letak</h2>
+                            </div>
+                            <button id="btnSwapOrientation" type="button" class="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">
+                                <i data-lucide="arrow-left-right" class="w-3.5 h-3.5"></i>
+                                <span id="orientationLabel">Portrait</span>
+                            </button>
+                        </div>
+
+                        <div>
+                            <label for="mediaPreset" class="block text-xs font-medium text-slate-600 mb-1">Preset Media</label>
+                            <select id="mediaPreset" class="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none">
+                                <option value="31x47" selected>A3+ (31 × 47 cm)</option>
+                                <option value="29.7x42">A3 (29.7 × 42 cm)</option>
+                                <option value="21x29.7">A4 (21 × 29.7 cm)</option>
+                                <option value="21.5x33">F4 / Folio (21.5 × 33 cm)</option>
+                                <option value="60x100">Stiker Roll (60 × 100 cm)</option>
+                                <option value="custom">Custom Media (cm)</option>
+                            </select>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label for="mediaWidth" class="block text-xs font-medium text-slate-600 mb-1">Lebar Media (cm)</label>
+                                <input id="mediaWidth" type="number" step="0.1" min="1" value="31" class="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none">
+                            </div>
+                            <div>
+                                <label for="mediaHeight" class="block text-xs font-medium text-slate-600 mb-1">Tinggi Media (cm)</label>
+                                <input id="mediaHeight" type="number" step="0.1" min="1" value="47" class="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label for="mediaMargin" class="block text-xs font-medium text-slate-600 mb-1">Margin Tepi (cm)</label>
+                                <input id="mediaMargin" type="number" step="0.1" min="0" value="0" class="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none">
+                            </div>
+                            <div>
+                                <label for="itemGap" class="block text-xs font-medium text-slate-600 mb-1">Jarak / Gap (cm)</label>
+                                <input id="itemGap" type="number" step="0.1" min="0" value="0" class="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none">
+                            </div>
+                        </div>
+
+                        <!-- Mode Orientasi -->
+                        <div class="space-y-2 pt-1">
+                            <p class="text-xs font-medium text-slate-600">Orientasi Penataan</p>
+                            <label class="flex items-center gap-3 min-h-[44px] p-2.5 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50/40 transition">
+                                <input type="radio" name="layoutMode" value="auto" checked class="w-4 h-4 text-brand-600 focus:ring-brand-500">
+                                <div>
+                                    <p class="text-xs font-semibold text-slate-800">Auto Maksimal (Kombinasi 0° & 90°)</p>
+                                    <p class="text-[11px] text-slate-500">Otomatis cari kapasitas terbanyak</p>
+                                </div>
+                            </label>
+                            <div class="grid grid-cols-2 gap-2">
+                                <label class="flex items-center gap-2 min-h-[44px] p-2.5 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50/40 transition">
+                                    <input type="radio" name="layoutMode" value="normal" class="w-4 h-4 text-brand-600 focus:ring-brand-500">
+                                    <span class="text-xs font-semibold text-slate-800">Semua 0°</span>
+                                </label>
+                                <label class="flex items-center gap-2 min-h-[44px] p-2.5 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50/40 transition">
+                                    <input type="radio" name="layoutMode" value="rotated" class="w-4 h-4 text-brand-600 focus:ring-brand-500">
+                                    <span class="text-xs font-semibold text-slate-800">Semua 90°</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Opsi Cetak -->
+                        <div class="space-y-1 pt-1">
+                            <label class="flex items-center justify-between min-h-[44px] cursor-pointer px-2.5 py-2 rounded-xl hover:bg-slate-50 transition">
+                                <span class="text-xs font-medium text-slate-700">Tanda Potong (Crop Marks 0.15 mm)</span>
+                                <input id="toggleCropMarks" type="checkbox" checked class="w-5 h-5 rounded text-brand-600 focus:ring-brand-500 border-slate-300">
+                            </label>
+                            <label class="flex items-center justify-between min-h-[44px] cursor-pointer px-2.5 py-2 rounded-xl hover:bg-slate-50 transition">
+                                <span class="text-xs font-medium text-slate-700">Tengahkan Susunan (Auto-Center)</span>
+                                <input id="toggleAutoCenter" type="checkbox" checked class="w-5 h-5 rounded text-brand-600 focus:ring-brand-500 border-slate-300">
+                            </label>
+                        </div>
+                    </section>
+                </div>
+
+                <hr id="desktopDivider" class="hidden lg:block border-slate-100">
+
+                <!-- PANEL TAB 3 (MOBILE) / BAGIAN BAWAH SIDEBAR (DESKTOP): EKSPOR -->
+                <div id="panelExport" class="hidden lg:block space-y-4">
+                    <div class="flex items-center gap-2 text-slate-900 font-semibold text-sm">
+                        <i data-lucide="download" class="w-4 h-4 text-brand-600"></i>
+                        <h2>4. Ekspor Lossless & Transparan</h2>
+                    </div>
+
+                    <!-- Rename Nama File Output -->
+                    <div class="space-y-1.5">
+                        <div class="flex items-center justify-between">
+                            <label for="outputFileName" class="text-xs font-medium text-slate-600">Nama File Output</label>
+                            <button id="btnAutoName" type="button" class="text-xs font-medium text-brand-600 hover:underline py-1">Reset Otomatis</button>
+                        </div>
+                        <div class="relative flex items-center">
+                            <input id="outputFileName" type="text" placeholder="ARUNIKA_A3Plus_19pcs" class="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white pl-3 pr-20 py-2 text-xs font-semibold text-slate-800 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none">
+                            <span class="absolute right-2.5 px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-semibold text-slate-500">.pdf / .png</span>
+                        </div>
+                    </div>
+
+                    <!-- Opsi Background PNG (Transparan vs Putih) -->
+                    <div class="space-y-1.5">
+                        <p class="text-xs font-medium text-slate-600">Background Ekspor PNG 300 DPI</p>
+                        <div class="grid grid-cols-2 p-1 rounded-xl bg-slate-100 border border-slate-200/80 gap-1">
+                            <button id="btnBgTransparent" type="button" class="min-h-[42px] py-1.5 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 bg-white text-brand-700 shadow-sm">
+                                <i data-lucide="grid" class="w-3.5 h-3.5"></i>
+                                Transparan (Alpha)
+                            </button>
+                            <button id="btnBgWhite" type="button" class="min-h-[42px] py-1.5 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 text-slate-600 hover:text-slate-900">
+                                <i data-lucide="square" class="w-3.5 h-3.5"></i>
+                                Putih Solid
+                            </button>
+                        </div>
+                        <p id="bgHintText" class="text-[11px] text-slate-500 leading-snug">
+                            Mode <strong>Transparan</strong> menjaga kanal alpha PNG/PDF (cocok untuk stiker die-cut / DTF).
+                        </p>
+                    </div>
+
+                    <!-- Tombol Ekspor Utama -->
+                    <div class="grid grid-cols-1 gap-2.5 pt-1">
+                        <button id="btnExportPDF" type="button" disabled class="w-full min-h-[48px] py-3 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white text-sm font-semibold flex items-center justify-center gap-2 transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+                            <i data-lucide="file-down" class="w-4 h-4"></i>
+                            Unduh PDF Siap Cetak (1:1 Lossless)
+                        </button>
+                        <button id="btnExportPNG" type="button" disabled class="w-full min-h-[48px] py-3 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+                            <i data-lucide="image-down" class="w-4 h-4 text-brand-600"></i>
+                            <span id="btnExportPngLabel">Unduh PNG 300 DPI (Transparan)</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Area Kanan (Desktop: Selalu tampil | Mobile: Tampil saat Tab Pratinjau aktif) -->
+        <section id="panelPreview" class="hidden lg:flex flex-1 flex-col min-w-0 min-h-0 overflow-hidden">
+
+            <!-- Bar Ringkasan Statistik -->
+            <div class="bg-white border-b border-slate-200 p-3 sm:px-6 sm:py-3.5 shrink-0 space-y-2.5">
+                <div class="grid grid-cols-2 xl:grid-cols-4 gap-2.5">
+                    <div class="p-2.5 sm:p-3 rounded-2xl bg-brand-50/70 border border-brand-100">
+                        <p class="text-[10px] sm:text-[11px] font-medium text-brand-700 uppercase tracking-wider">Total Muat</p>
+                        <div class="flex items-baseline gap-1 mt-0.5">
+                            <span id="statTotal" class="text-lg sm:text-2xl font-bold text-brand-700">0</span>
+                            <span class="text-xs font-medium text-brand-600">pcs</span>
+                        </div>
+                        <p id="statBreakdown" class="text-[11px] text-brand-600/80 truncate">Unggah file untuk mulai</p>
+                    </div>
+
+                    <div class="p-2.5 sm:p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
+                        <p class="text-[10px] sm:text-[11px] font-medium text-slate-500 uppercase tracking-wider">Efisiensi Area</p>
+                        <div class="flex items-baseline gap-1 mt-0.5">
+                            <span id="statEfficiency" class="text-lg sm:text-2xl font-bold text-slate-800">0.0</span>
+                            <span class="text-xs font-medium text-slate-500">%</span>
+                        </div>
+                        <p class="text-[11px] text-slate-500 truncate">Terpakai di media</p>
+                    </div>
+
+                    <div class="hidden xl:block p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
+                        <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Ukuran Media</p>
+                        <p id="statMediaSize" class="text-base font-bold text-slate-800 mt-0.5">31 × 47 cm</p>
+                        <p id="statMediaPx" class="text-[11px] text-slate-500 truncate">3661 × 5551 px @ 300 DPI</p>
+                    </div>
+
+                    <div class="hidden xl:block p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
+                        <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Ukuran File Aktif</p>
+                        <p id="statActiveItem" class="text-base font-bold text-slate-800 mt-0.5">-</p>
+                        <p id="statActiveMode" class="text-[11px] text-slate-500 truncate">Belum ada file</p>
+                    </div>
+                </div>
+
+                <!-- Peringatan Oversize -->
+                <div id="oversizeWarning" class="hidden p-2.5 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2">
+                    <i data-lucide="alert-octagon" class="w-4 h-4 text-rose-600 shrink-0 mt-0.5"></i>
+                    <p class="text-xs text-rose-800 leading-snug">
+                        <strong>Ukuran file melebihi media!</strong> Perbesar media, kurangi margin, atau ubah ke <strong>Ukuran Custom</strong>.
+                    </p>
+                </div>
+            </div>
+
+            <!-- Toolbar Pratinjau: Toggle Cepat & Kontrol Zoom -->
+            <div class="bg-white/90 backdrop-blur border-b border-slate-200 px-3 sm:px-6 py-2 flex items-center justify-between gap-2 shrink-0">
+                <!-- Toggle Cepat -->
+                <div class="flex items-center gap-1.5 overflow-x-auto">
+                    <button id="quickToggleTransparent" type="button" class="min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 shrink-0 bg-brand-50 text-brand-700 border-brand-200">
+                        <i data-lucide="grid" class="w-3.5 h-3.5"></i>
+                        <span>Transparan</span>
+                    </button>
+                    <button id="quickToggleCrop" type="button" class="min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 shrink-0 bg-brand-50 text-brand-700 border-brand-200">
+                        <i data-lucide="scissors" class="w-3.5 h-3.5"></i>
+                        <span>Crop</span>
+                    </button>
+                </div>
+
+                <!-- Kontrol Zoom -->
+                <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0">
+                    <button id="btnZoomOut" type="button" title="Perkecil" class="w-8 h-8 rounded-lg bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shadow-sm transition">
+                        <i data-lucide="zoom-out" class="w-4 h-4"></i>
+                    </button>
+                    <button id="btnZoomFit" type="button" title="Pas Layar" class="px-2 h-8 rounded-lg hover:bg-white text-xs font-semibold text-slate-700 transition min-w-[48px]">
+                        100%
+                    </button>
+                    <button id="btnZoomIn" type="button" title="Perbesar" class="w-8 h-8 rounded-lg bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shadow-sm transition">
+                        <i data-lucide="zoom-in" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Kanvas Pratinjau Scrollable & Ramah Sentuhan -->
+            <div id="canvasContainer" class="flex-1 workspace-bg overflow-auto relative flex items-center justify-center p-4 sm:p-6">
+                <canvas id="previewCanvas" class="block"></canvas>
+            </div>
+        </section>
+    </main>
+
+    <!-- Bottom Navigation Bar (Khusus Mobile / di bawah lg) -->
+    <nav class="lg:hidden bg-white border-t border-slate-200 shrink-0 z-30 safe-bottom">
+        <div class="grid grid-cols-3 h-16">
+            <button id="navSettings" type="button" class="flex flex-col items-center justify-center gap-1 text-brand-600 font-semibold transition">
+                <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
+                <span class="text-[11px]">Pengaturan</span>
+            </button>
+            <button id="navPreview" type="button" class="flex flex-col items-center justify-center gap-1 text-slate-500 font-medium transition relative">
+                <div class="relative">
+                    <i data-lucide="eye" class="w-5 h-5"></i>
+                    <span id="navPreviewBadge" class="hidden absolute -top-1.5 -right-3 px-1.5 py-0.2 rounded-full bg-brand-600 text-white text-[9px] font-bold leading-tight">0</span>
+                </div>
+                <span class="text-[11px]">Pratinjau</span>
+            </button>
+            <button id="navExport" type="button" class="flex flex-col items-center justify-center gap-1 text-slate-500 font-medium transition">
+                <i data-lucide="download" class="w-5 h-5"></i>
+                <span class="text-[11px]">Ekspor</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- Overlay Loading -->
+    <div id="loadingOverlay" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl border border-slate-200 p-6 max-w-xs w-full text-center space-y-3">
+            <div class="w-11 h-11 rounded-full bg-brand-50 text-brand-600 flex items-center justify-center mx-auto">
+                <i data-lucide="loader-2" class="w-6 h-6 animate-spin"></i>
+            </div>
+            <div>
+                <h3 id="loadingTitle" class="text-sm font-bold text-slate-900">Memproses...</h3>
+                <p id="loadingDesc" class="text-xs text-slate-500 mt-1">Mohon tunggu sebentar</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notifikasi -->
+    <div id="toast" class="fixed bottom-20 lg:bottom-5 right-4 left-4 sm:left-auto sm:right-5 z-50 transform translate-y-24 opacity-0 transition-all duration-300 pointer-events-none flex justify-center sm:justify-end">
+        <div class="bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5 text-xs sm:text-sm font-medium max-w-sm">
+            <i id="toastIcon" data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+            <span id="toastMessage">Berhasil!</span>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * Auto Layout Cetak Pro
+         * - 100% Responsif: Mobile 3-Tab Bottom Nav (100dvh) + Desktop Split-Screen
+         * - Opsi PNG Background Transparan (Alpha) vs Putih Solid + Pratinjau Checkerboard
+         * - Deteksi dimensi fisik asli: PDF (PDF.js), PNG (pHYs), JPG (JFIF/EXIF)
+         * - Mode Ukuran Asli (1:1) & Custom + Lock Rasio + Indikator DPI Efektif
+         * - Ekspor PDF 1:1 Lossless (pdf-lib) & PNG 300 DPI Lossless (+pHYs CRC32)
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+
+            if (window.pdfjsLib) {
+                pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+            }
+
+            const state = {
+                // Navigasi Mobile & Zoom
+                mobileTab: 'settings', // 'settings' | 'preview' | 'export'
+                zoom: 1,
+
+                // Media & Tata Letak
+                mediaW: 31,
+                mediaH: 47,
+                mediaPresetLabel: 'A3Plus',
+                margin: 0,
+                gap: 0,
+                mode: 'auto',
+                cropMarks: true,
+                autoCenter: true,
+
+                // Opsi Background PNG
+                pngTransparent: true,
+
+                // File Asli
+                hasFile: false,
+                fileType: null,         // 'pdf' | 'png' | 'jpeg'
+                fileName: '',
+                baseName: '',
+                originalBytes: null,
+                pdfDocProxy: null,
+                previewCanvasSrc: null,
+                pixelW: 0,
+                pixelH: 0,
+                origW: 0,
+                origH: 0,
+                metaSource: '',
+                missingDpi: false,
+                assumedDpi: 300,
+
+                // Ukuran File
+                sizeMode: 'original',   // 'original' | 'custom'
+                customW: 10,
+                customH: 7,
+                lockRatio: true,
+
+                // Rename Output
+                userEditedFilename: false,
+
+                // Hasil Layout
+                layoutItems: []
+            };
+
+            const el = {
+                headerStatusBadge: document.getElementById('headerStatusBadge'),
+                btnQuickPDF: document.getElementById('btnQuickPDF'),
+                btnQuickPNG: document.getElementById('btnQuickPNG'),
+
+                leftSidebar: document.getElementById('leftSidebar'),
+                panelSettings: document.getElementById('panelSettings'),
+                panelExport: document.getElementById('panelExport'),
+                panelPreview: document.getElementById('panelPreview'),
+
+                navSettings: document.getElementById('navSettings'),
+                navPreview: document.getElementById('navPreview'),
+                navExport: document.getElementById('navExport'),
+                navPreviewBadge: document.getElementById('navPreviewBadge'),
+
+                fileTypeBadge: document.getElementById('fileTypeBadge'),
+                dropZone: document.getElementById('dropZone'),
+                fileInput: document.getElementById('fileInput'),
+                uploadPrompt: document.getElementById('uploadPrompt'),
+                fileInfoCard: document.getElementById('fileInfoCard'),
+                thumbImg: document.getElementById('thumbImg'),
+                fileNameDisplay: document.getElementById('fileNameDisplay'),
+                fileDimDisplay: document.getElementById('fileDimDisplay'),
+                fileMetaSource: document.getElementById('fileMetaSource'),
+                btnRemoveFile: document.getElementById('btnRemoveFile'),
+                fallbackDpiBox: document.getElementById('fallbackDpiBox'),
+                fallbackDpiSelect: document.getElementById('fallbackDpiSelect'),
+                btnUseSample: document.getElementById('btnUseSample'),
+
+                effectiveDpiBadge: document.getElementById('effectiveDpiBadge'),
+                tabSizeOriginal: document.getElementById('tabSizeOriginal'),
+                tabSizeCustom: document.getElementById('tabSizeCustom'),
+                panelSizeOriginal: document.getElementById('panelSizeOriginal'),
+                panelSizeCustom: document.getElementById('panelSizeCustom'),
+                originalSizeText: document.getElementById('originalSizeText'),
+                customItemW: document.getElementById('customItemW'),
+                customItemH: document.getElementById('customItemH'),
+                btnLockRatio: document.getElementById('btnLockRatio'),
+                lockRatioIcon: document.getElementById('lockRatioIcon'),
+                lockRatioText: document.getElementById('lockRatioText'),
+                btnResetOriginal: document.getElementById('btnResetOriginal'),
+
+                mediaPreset: document.getElementById('mediaPreset'),
+                mediaWidth: document.getElementById('mediaWidth'),
+                mediaHeight: document.getElementById('mediaHeight'),
+                mediaMargin: document.getElementById('mediaMargin'),
+                itemGap: document.getElementById('itemGap'),
+                btnSwapOrientation: document.getElementById('btnSwapOrientation'),
+                orientationLabel: document.getElementById('orientationLabel'),
+                layoutModes: document.querySelectorAll('input[name="layoutMode"]'),
+                toggleCropMarks: document.getElementById('toggleCropMarks'),
+                toggleAutoCenter: document.getElementById('toggleAutoCenter'),
+
+                outputFileName: document.getElementById('outputFileName'),
+                btnAutoName: document.getElementById('btnAutoName'),
+                btnBgTransparent: document.getElementById('btnBgTransparent'),
+                btnBgWhite: document.getElementById('btnBgWhite'),
+                bgHintText: document.getElementById('bgHintText'),
+                btnExportPDF: document.getElementById('btnExportPDF'),
+                btnExportPNG: document.getElementById('btnExportPNG'),
+                btnExportPngLabel: document.getElementById('btnExportPngLabel'),
+
+                statTotal: document.getElementById('statTotal'),
+                statBreakdown: document.getElementById('statBreakdown'),
+                statEfficiency: document.getElementById('statEfficiency'),
+                statMediaSize: document.getElementById('statMediaSize'),
+                statMediaPx: document.getElementById('statMediaPx'),
+                statActiveItem: document.getElementById('statActiveItem'),
+                statActiveMode: document.getElementById('statActiveMode'),
+                oversizeWarning: document.getElementById('oversizeWarning'),
+
+                quickToggleTransparent: document.getElementById('quickToggleTransparent'),
+                quickToggleCrop: document.getElementById('quickToggleCrop'),
+                btnZoomOut: document.getElementById('btnZoomOut'),
+                btnZoomFit: document.getElementById('btnZoomFit'),
+                btnZoomIn: document.getElementById('btnZoomIn'),
+
+                canvasContainer: document.getElementById('canvasContainer'),
+                previewCanvas: document.getElementById('previewCanvas'),
+                loadingOverlay: document.getElementById('loadingOverlay'),
+                loadingTitle: document.getElementById('loadingTitle'),
+                loadingDesc: document.getElementById('loadingDesc'),
+                toast: document.getElementById('toast'),
+                toastMessage: document.getElementById('toastMessage'),
+                toastIcon: document.getElementById('toastIcon')
+            };
+
+            // =================================================================
+            // 1. NAVIGASI TAB MOBILE (RESPONSIF HP & PC)
+            // =================================================================
+            function applyResponsiveView() {
+                const isDesktop = window.innerWidth >= 1024;
+                if (isDesktop) {
+                    el.leftSidebar.classList.remove('hidden');
+                    el.panelSettings.classList.remove('hidden');
+                    el.panelExport.classList.remove('hidden');
+                    el.panelPreview.classList.remove('hidden');
+                    el.panelPreview.classList.add('flex');
+                } else {
+                    const tab = state.mobileTab;
+                    if (tab === 'settings') {
+                        el.leftSidebar.classList.remove('hidden');
+                        el.panelSettings.classList.remove('hidden');
+                        el.panelExport.classList.add('hidden');
+                        el.panelPreview.classList.add('hidden');
+                        el.panelPreview.classList.remove('flex');
+                    } else if (tab === 'export') {
+                        el.leftSidebar.classList.remove('hidden');
+                        el.panelSettings.classList.add('hidden');
+                        el.panelExport.classList.remove('hidden');
+                        el.panelPreview.classList.add('hidden');
+                        el.panelPreview.classList.remove('flex');
+                    } else {
+                        el.leftSidebar.classList.add('hidden');
+                        el.panelPreview.classList.remove('hidden');
+                        el.panelPreview.classList.add('flex');
+                    }
+
+                    // Update warna tombol bottom nav
+                    const setNav = (btn, active) => {
+                        btn.className = active
+                            ? 'flex flex-col items-center justify-center gap-1 text-brand-600 font-semibold transition relative'
+                            : 'flex flex-col items-center justify-center gap-1 text-slate-500 font-medium transition relative';
+                    };
+                    setNav(el.navSettings, tab === 'settings');
+                    setNav(el.navPreview, tab === 'preview');
+                    setNav(el.navExport, tab === 'export');
+                }
+
+                if (isDesktop || state.mobileTab === 'preview') {
+                    requestAnimationFrame(() => drawPreview());
+                }
+            }
+
+            function switchMobileTab(tab) {
+                state.mobileTab = tab;
+                applyResponsiveView();
+            }
+
+            el.navSettings.addEventListener('click', () => switchMobileTab('settings'));
+            el.navPreview.addEventListener('click', () => switchMobileTab('preview'));
+            el.navExport.addEventListener('click', () => switchMobileTab('export'));
+
+            // =================================================================
+            // 2. UTILITAS UI, STATUS & SANITASI NAMA FILE
+            // =================================================================
+            function setLoading(show, title = 'Memproses...', desc = 'Mohon tunggu sebentar') {
+                el.loadingTitle.textContent = title;
+                el.loadingDesc.textContent = desc;
+                if (show) {
+                    el.loadingOverlay.classList.remove('hidden');
+                    el.loadingOverlay.classList.add('flex');
+                    el.headerStatusBadge.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>Proses';
+                } else {
+                    el.loadingOverlay.classList.add('hidden');
+                    el.loadingOverlay.classList.remove('flex');
+                    el.headerStatusBadge.innerHTML = state.hasFile
+                        ? '<span class="w-2 h-2 rounded-full bg-emerald-500"></span>Siap'
+                        : '<span class="w-2 h-2 rounded-full bg-slate-400"></span>Siap';
+                }
+            }
+
+            let toastTimer = null;
+            function showToast(message, type = 'success') {
+                el.toastMessage.textContent = message;
+                if (type === 'error') {
+                    el.toastIcon.setAttribute('data-lucide', 'alert-circle');
+                    el.toastIcon.className = 'w-4 h-4 text-rose-400 shrink-0';
+                } else {
+                    el.toastIcon.setAttribute('data-lucide', 'check-circle-2');
+                    el.toastIcon.className = 'w-4 h-4 text-emerald-400 shrink-0';
+                }
+                lucide.createIcons();
+                el.toast.classList.remove('translate-y-24', 'opacity-0');
+                clearTimeout(toastTimer);
+                toastTimer = setTimeout(() => {
+                    el.toast.classList.add('translate-y-24', 'opacity-0');
+                }, 3200);
+            }
+
+            function sanitizeFilename(name) {
+                const cleaned = (name || '')
+                    .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+                    .replace(/\.(pdf|png|jpg|jpeg)$/i, '')
+                    .trim();
+                return cleaned || 'ARUNIKA_layout_cetak';
+            }
+
+            function getActiveItemSize() {
+                if (!state.hasFile) return { w: 0, h: 0 };
+                if (state.sizeMode === 'custom') {
+                    return { w: Math.max(0.1, state.customW), h: Math.max(0.1, state.customH) };
+                }
+                return { w: state.origW, h: state.origH };
+            }
+
+            function generateSmartFilename() {
+                const mediaTag = state.mediaPresetLabel || `${state.mediaW}x${state.mediaH}cm`;
+                const pcs = state.layoutItems.length;
+                return `ARUNIKA_${mediaTag}_${pcs}pcs`;
+            }
+
+            function getActiveItemSize() {
+                if (!state.hasFile) return { w: 0, h: 0 };
+                if (state.sizeMode === 'custom') {
+                    return { w: Math.max(0.1, state.customW), h: Math.max(0.1, state.customH) };
+                }
+                return { w: state.origW, h: state.origH };
+            }
+
+            function generateSmartFilename() {
+                const base = state.baseName ? sanitizeFilename(state.baseName).slice(0, 24) : 'desain';
+                const mediaTag = state.mediaPresetLabel || `${state.mediaW}x${state.mediaH}cm`;
+                const pcs = state.layoutItems.length;
+                return `layout_${base}_${mediaTag}_${pcs}pcs`;
+            }
+
+            function updateFilenameField(force = false) {
+                if (force || !state.userEditedFilename) {
+                    el.outputFileName.value = generateSmartFilename();
+                    if (force) state.userEditedFilename = false;
+                }
+            }
+
+            // =================================================================
+            // 3. PARSER BINER DPI (PNG pHYs & JPEG JFIF/EXIF)
+            // =================================================================
+            function parsePngPhys(arrayBuffer) {
+                const dv = new DataView(arrayBuffer);
+                if (dv.byteLength < 8) return null;
+                if (dv.getUint32(0) !== 0x89504E47 || dv.getUint32(4) !== 0x0D0A1A0A) return null;
+
+                let offset = 8;
+                while (offset + 12 <= dv.byteLength) {
+                    const length = dv.getUint32(offset);
+                    const type = String.fromCharCode(
+                        dv.getUint8(offset + 4), dv.getUint8(offset + 5),
+                        dv.getUint8(offset + 6), dv.getUint8(offset + 7)
+                    );
+                    if (type === 'pHYs' && length === 9 && offset + 17 <= dv.byteLength) {
+                        const ppmX = dv.getUint32(offset + 8);
+                        const ppmY = dv.getUint32(offset + 12);
+                        const unit = dv.getUint8(offset + 16);
+                        if (unit === 1 && ppmX > 0 && ppmY > 0) {
+                            return {
+                                ppmX, ppmY,
+                                dpiX: ppmX * 0.0254,
+                                dpiY: ppmY * 0.0254,
+                                source: `PNG pHYs (${Math.round(ppmX * 0.0254)} DPI)`
+                            };
+                        }
+                    }
+                    if (type === 'IEND') break;
+                    offset += 12 + length;
+                }
+                return null;
+            }
+
+            function parseJpegDpi(arrayBuffer) {
+                const dv = new DataView(arrayBuffer);
+                if (dv.byteLength < 4 || dv.getUint16(0) !== 0xFFD8) return null;
+
+                let jfifResult = null;
+                let exifResult = null;
+                let offset = 2;
+
+                while (offset + 4 <= dv.byteLength) {
+                    if (dv.getUint8(offset) !== 0xFF) break;
+                    const marker = dv.getUint16(offset);
+                    offset += 2;
+                    if (marker === 0xFFDA || marker === 0xFFD9) break;
+                    if (offset + 2 > dv.byteLength) break;
+
+                    const segLen = dv.getUint16(offset);
+                    if (segLen < 2 || offset + segLen > dv.byteLength) break;
+
+                    if (marker === 0xFFE0 && segLen >= 14) {
+                        const id = String.fromCharCode(
+                            dv.getUint8(offset + 2), dv.getUint8(offset + 3),
+                            dv.getUint8(offset + 4), dv.getUint8(offset + 5), dv.getUint8(offset + 6)
+                        );
+                        if (id === 'JFIF\0') {
+                            const units = dv.getUint8(offset + 9);
+                            const xDen = dv.getUint16(offset + 10);
+                            const yDen = dv.getUint16(offset + 12);
+                            if (units === 1 && xDen > 1 && yDen > 1) {
+                                jfifResult = { dpiX: xDen, dpiY: yDen, source: `JPEG JFIF (${xDen} DPI)` };
+                            } else if (units === 2 && xDen > 0 && yDen > 0) {
+                                jfifResult = { dpiX: xDen * 2.54, dpiY: yDen * 2.54, source: `JPEG JFIF (${Math.round(xDen * 2.54)} DPI)` };
+                            }
+                        }
+                    }
+
+                    if (marker === 0xFFE1 && segLen >= 16) {
+                        const exifId = String.fromCharCode(
+                            dv.getUint8(offset + 2), dv.getUint8(offset + 3),
+                            dv.getUint8(offset + 4), dv.getUint8(offset + 5)
+                        );
+                        if (exifId === 'Exif') {
+                            const tiffStart = offset + 8;
+                            if (tiffStart + 8 <= dv.byteLength) {
+                                const byteOrder = dv.getUint16(tiffStart);
+                                const little = byteOrder === 0x4949;
+                                if (little || byteOrder === 0x4D4D) {
+                                    const ifdPos = tiffStart + dv.getUint32(tiffStart + 4, little);
+                                    if (ifdPos + 2 <= dv.byteLength) {
+                                        const entries = dv.getUint16(ifdPos, little);
+                                        let xRes = null, yRes = null, resUnit = 2;
+                                        for (let i = 0; i < entries; i++) {
+                                            const ePos = ifdPos + 2 + i * 12;
+                                            if (ePos + 12 > dv.byteLength) break;
+                                            const tag = dv.getUint16(ePos, little);
+                                            const type = dv.getUint16(ePos + 2, little);
+                                            if (tag === 0x011A || tag === 0x011B) {
+                                                const valOff = tiffStart + dv.getUint32(ePos + 8, little);
+                                                if (valOff + 8 <= dv.byteLength) {
+                                                    const num = dv.getUint32(valOff, little);
+                                                    const den = dv.getUint32(valOff + 4, little);
+                                                    if (den > 0) {
+                                                        if (tag === 0x011A) xRes = num / den;
+                                                        if (tag === 0x011B) yRes = num / den;
+                                                    }
+                                                }
+                                            } else if (tag === 0x0128) {
+                                                resUnit = type === 3 ? dv.getUint16(ePos + 8, little) : dv.getUint32(ePos + 8, little);
+                                            }
+                                        }
+                                        if (xRes && yRes) {
+                                            const factor = resUnit === 3 ? 2.54 : 1;
+                                            const dx = xRes * factor;
+                                            const dy = yRes * factor;
+                                            if (dx > 1 && dy > 1) {
+                                                exifResult = { dpiX: dx, dpiY: dy, source: `JPEG EXIF (${Math.round(dx)} DPI)` };
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    offset += segLen;
+                }
+                return exifResult || jfifResult;
+            }
+
+            // =================================================================
+            // 4. INJEKSI CHUNK PNG pHYs (300 DPI = 11811 PPM) + CRC32 VALID
+            // =================================================================
+            const crcTable = (() => {
+                const table = new Uint32Array(256);
+                for (let n = 0; n < 256; n++) {
+                    let c = n;
+                    for (let k = 0; k < 8; k++) {
+                        c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+                    }
+                    table[n] = c >>> 0;
+                }
+                return table;
+            })();
+
+            function crc32(bytes) {
+                let c = 0xFFFFFFFF;
+                for (let i = 0; i < bytes.length; i++) {
+                    c = crcTable[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+                }
+                return (c ^ 0xFFFFFFFF) >>> 0;
+            }
+
+            function injectPngPhys300Dpi(pngArrayBuffer) {
+                const orig = new Uint8Array(pngArrayBuffer);
+                const insertPos = 33; // 8-byte PNG signature + 25-byte IHDR chunk
+                const physChunk = new Uint8Array(21);
+                const dv = new DataView(physChunk.buffer);
+                dv.setUint32(0, 9);
+                physChunk[4] = 0x70; // p
+                physChunk[5] = 0x48; // H
+                physChunk[6] = 0x59; // Y
+                physChunk[7] = 0x73; // s
+                dv.setUint32(8, 11811);
+                dv.setUint32(12, 11811);
+                dv.setUint8(16, 1);
+                dv.setUint32(17, crc32(physChunk.subarray(4, 17)));
+
+                const out = new Uint8Array(orig.length + physChunk.length);
+                out.set(orig.subarray(0, insertPos), 0);
+                out.set(physChunk, insertPos);
+                out.set(orig.subarray(insertPos), insertPos + physChunk.length);
+                return out;
+            }
+
+            // =================================================================
+            // 5. PEMUATAN FILE & CONTOH STIKER TRANSPARAN (10x7 CM @ 300 DPI)
+            // =================================================================
+            async function handleFileUpload(file) {
+                if (!file) return;
+                const nameLower = file.name.toLowerCase();
+                const isPdf = file.type === 'application/pdf' || nameLower.endsWith('.pdf');
+                const isPng = file.type === 'image/png' || nameLower.endsWith('.png');
+                const isJpeg = file.type === 'image/jpeg' || nameLower.endsWith('.jpg') || nameLower.endsWith('.jpeg');
+
+                if (!isPdf && !isPng && !isJpeg) {
+                    showToast('Format tidak didukung. Gunakan PDF, PNG, atau JPG/JPEG.', 'error');
+                    return;
+                }
+
+                setLoading(true, 'Membaca File Asli...', 'Mendeteksi dimensi fisik & metadata DPI');
+
+                try {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const rawBytes = new Uint8Array(arrayBuffer.slice(0));
+                    const baseName = file.name.replace(/\.(pdf|png|jpg|jpeg)$/i, '');
+
+                    if (isPdf) {
+                        if (!window.pdfjsLib) throw new Error('PDF.js tidak tersedia');
+                        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer.slice(0) }).promise;
+                        const page = await pdf.getPage(1);
+                        const vp1 = page.getViewport({ scale: 1 });
+                        const wCm = (vp1.width * 2.54) / 72;
+                        const hCm = (vp1.height * 2.54) / 72;
+
+                        const vpPrev = page.getViewport({ scale: 150 / 72 });
+                        const prevCanvas = document.createElement('canvas');
+                        prevCanvas.width = Math.round(vpPrev.width);
+                        prevCanvas.height = Math.round(vpPrev.height);
+                        const ctx = prevCanvas.getContext('2d');
+                        // Biarkan transparan saat merender PDF agar elemen transparan terjaga
+                        await page.render({ canvasContext: ctx, viewport: vpPrev, background: 'rgba(0,0,0,0)' }).promise;
+
+                        state.hasFile = true;
+                        state.fileType = 'pdf';
+                        state.fileName = file.name;
+                        state.baseName = baseName;
+                        state.originalBytes = rawBytes;
+                        state.pdfDocProxy = pdf;
+                        state.previewCanvasSrc = prevCanvas;
+                        state.pixelW = Math.round((wCm / 2.54) * 300);
+                        state.pixelH = Math.round((hCm / 2.54) * 300);
+                        state.origW = wCm;
+                        state.origH = hCm;
+                        state.customW = Number(wCm.toFixed(2));
+                        state.customH = Number(hCm.toFixed(2));
+                        state.missingDpi = false;
+                        state.metaSource = `PDF Vektor (${vp1.width.toFixed(1)} × ${vp1.height.toFixed(1)} pt)`;
+
+                        el.customItemW.value = state.customW;
+                        el.customItemH.value = state.customH;
+                        updateFileCardUI(prevCanvas.toDataURL('image/png'));
+                        updateFilenameField(true);
+                        refreshAll();
+                        showToast(`PDF dimuat! Ukuran asli: ${wCm.toFixed(2)} × ${hCm.toFixed(2)} cm`);
+                    } else {
+                        const blob = new Blob([rawBytes], { type: isPng ? 'image/png' : 'image/jpeg' });
+                        const objUrl = URL.createObjectURL(blob);
+                        const img = await new Promise((resolve, reject) => {
+                            const image = new Image();
+                            image.onload = () => resolve(image);
+                            image.onerror = reject;
+                            image.src = objUrl;
+                        });
+
+                        const pxW = img.naturalWidth;
+                        const pxH = img.naturalHeight;
+                        const srcCanvas = document.createElement('canvas');
+                        srcCanvas.width = pxW;
+                        srcCanvas.height = pxH;
+                        srcCanvas.getContext('2d').drawImage(img, 0, 0);
+
+                        let wCm = 0, hCm = 0, metaSource = '', missingDpi = false;
+                        if (isPng) {
+                            const phys = parsePngPhys(arrayBuffer);
+                            if (phys) {
+                                wCm = (pxW / phys.ppmX) * 100;
+                                hCm = (pxH / phys.ppmY) * 100;
+                                metaSource = phys.source;
+                            } else {
+                                missingDpi = true;
+                                state.assumedDpi = Number(el.fallbackDpiSelect.value) || 300;
+                                wCm = (pxW / state.assumedDpi) * 2.54;
+                                hCm = (pxH / state.assumedDpi) * 2.54;
+                                metaSource = `Asumsi ${state.assumedDpi} DPI (Tanpa pHYs)`;
+                            }
+                        } else {
+                            const jpegDpi = parseJpegDpi(arrayBuffer);
+                            if (jpegDpi) {
+                                wCm = (pxW / jpegDpi.dpiX) * 2.54;
+                                hCm = (pxH / jpegDpi.dpiY) * 2.54;
+                                metaSource = jpegDpi.source;
+                            } else {
+                                missingDpi = true;
+                                state.assumedDpi = Number(el.fallbackDpiSelect.value) || 300;
+                                wCm = (pxW / state.assumedDpi) * 2.54;
+                                hCm = (pxH / state.assumedDpi) * 2.54;
+                                metaSource = `Asumsi ${state.assumedDpi} DPI (Tanpa JFIF/EXIF)`;
+                            }
+                        }
+
+                        state.hasFile = true;
+                        state.fileType = isPng ? 'png' : 'jpeg';
+                        state.fileName = file.name;
+                        state.baseName = baseName;
+                        state.originalBytes = rawBytes;
+                        state.pdfDocProxy = null;
+                        state.previewCanvasSrc = srcCanvas;
+                        state.pixelW = pxW;
+                        state.pixelH = pxH;
+                        state.origW = wCm;
+                        state.origH = hCm;
+                        state.customW = Number(wCm.toFixed(2));
+                        state.customH = Number(hCm.toFixed(2));
+                        state.missingDpi = missingDpi;
+                        state.metaSource = metaSource;
+
+                        el.customItemW.value = state.customW;
+                        el.customItemH.value = state.customH;
+                        updateFileCardUI(objUrl);
+                        updateFilenameField(true);
+                        refreshAll();
+                        showToast(`Gambar dimuat! Ukuran asli: ${wCm.toFixed(2)} × ${hCm.toFixed(2)} cm`);
+                    }
+                } catch (err) {
+                    console.error(err);
+                    showToast('Gagal membaca file. Pastikan file valid.', 'error');
+                } finally {
+                    setLoading(false);
+                }
+            }
+
+            // Contoh Stiker Modern dengan Sudut Membulat & Area Luar Transparan (Alpha)
+            async function loadSampleDesign() {
+                setLoading(true, 'Membuat Contoh Stiker Transparan...', '10 × 7 cm @ 300 DPI (1181 × 827 px)');
+                try {
+                    const pxW = 1181;
+                    const pxH = 827;
+                    const c = document.createElement('canvas');
+                    c.width = pxW;
+                    c.height = pxH;
+                    const ctx = c.getContext('2d');
+
+                    // Area luar dibiarkan 100% transparan (clearRect)
+                    ctx.clearRect(0, 0, pxW, pxH);
+
+                    const pad = 28;
+                    const radius = 110;
+                    const x = pad, y = pad, w = pxW - pad * 2, h = pxH - pad * 2;
+
+                    // Path sudut membulat (rounded rect) untuk stiker die-cut
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.moveTo(x + radius, y);
+                    ctx.lineTo(x + w - radius, y);
+                    ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+                    ctx.lineTo(x + w, y + h - radius);
+                    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+                    ctx.lineTo(x + radius, y + h);
+                    ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+                    ctx.lineTo(x, y + radius);
+                    ctx.quadraticCurveTo(x, y, x + radius, y);
+                    ctx.closePath();
+                    ctx.clip();
+
+                    // Gradasi modern di dalam stiker
+                    const grad = ctx.createLinearGradient(x, y, x + w, y + h);
+                    grad.addColorStop(0, '#0f172a');
+                    grad.addColorStop(0.6, '#1e3a8a');
+                    grad.addColorStop(1, '#2563eb');
+                    ctx.fillStyle = grad;
+                    ctx.fillRect(x, y, w, h);
+
+                    // Aksen dekoratif
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+                    ctx.beginPath();
+                    ctx.arc(x + w - 120, y + 120, 260, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+                    ctx.beginPath();
+                    ctx.arc(x + 140, y + h - 80, 200, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Teks label
+                    ctx.fillStyle = '#93c5fd';
+                    ctx.font = '700 34px Inter, sans-serif';
+                    ctx.fillText('ARUNIKA • STIKER TRANSPARAN', x + 86, y + 170);
+
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = '700 96px Inter, sans-serif';
+                    ctx.fillText('10 × 7 CM', x + 86, y + 305);
+
+                    ctx.fillStyle = '#e2e8f0';
+                    ctx.font = '500 38px Inter, sans-serif';
+                    ctx.fillText('300 DPI • Alpha Channel Lossless', x + 86, y + 390);
+
+                    // Badge bawah
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath();
+                    ctx.roundRect ? ctx.roundRect(x + 86, y + 480, 470, 94, 24) : ctx.rect(x + 86, y + 480, 470, 94);
+                    ctx.fill();
+                    ctx.fillStyle = '#0f172a';
+                    ctx.font = '700 36px Inter, sans-serif';
+                    ctx.fillText('by ARUNIKA', x + 210, y + 540);
+                    ctx.restore();
+
+                    // Garis tepi putih tipis di sekeliling stiker
+                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+                    ctx.lineWidth = 10;
+                    ctx.beginPath();
+                    ctx.moveTo(x + radius, y);
+                    ctx.lineTo(x + w - radius, y);
+                    ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+                    ctx.lineTo(x + w, y + h - radius);
+                    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+                    ctx.lineTo(x + radius, y + h);
+                    ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+                    ctx.lineTo(x, y + radius);
+                    ctx.quadraticCurveTo(x, y, x + radius, y);
+                    ctx.closePath();
+                    ctx.stroke();
+
+                    const rawBlob = await new Promise(res => c.toBlob(res, 'image/png'));
+                    const rawBuf = await rawBlob.arrayBuffer();
+                    const physBytes = injectPngPhys300Dpi(rawBuf);
+
+                    state.hasFile = true;
+                    state.fileType = 'png';
+                    state.fileName = 'ARUNIKA_stiker_10x7cm.png';
+                    state.baseName = 'ARUNIKA_stiker';
+                    state.originalBytes = physBytes;
+                    state.pdfDocProxy = null;
+                    state.previewCanvasSrc = c;
+                    state.pixelW = pxW;
+                    state.pixelH = pxH;
+                    state.origW = 10.0;
+                    state.origH = 7.0;
+                    state.customW = 10.0;
+                    state.customH = 7.0;
+                    state.missingDpi = false;
+                    state.metaSource = 'PNG pHYs (300 DPI • Alpha Transparan)';
+
+                    el.customItemW.value = 10;
+                    el.customItemH.value = 7;
+                    updateFileCardUI(c.toDataURL('image/png'));
+                    updateFilenameField(true);
+                    refreshAll();
+                    showToast('Contoh stiker transparan 10 × 7 cm dimuat!');
+                } catch (err) {
+                    console.error(err);
+                    showToast('Gagal memuat contoh desain.', 'error');
+                } finally {
+                    setLoading(false);
+                }
+            }
+
+            function updateFileCardUI(thumbSrc) {
+                el.thumbImg.src = thumbSrc;
+                el.fileNameDisplay.textContent = state.fileName;
+                el.fileDimDisplay.textContent = state.fileType === 'pdf'
+                    ? `${state.origW.toFixed(2)} × ${state.origH.toFixed(2)} cm (Vektor)`
+                    : `${state.pixelW} × ${state.pixelH} px`;
+                el.fileMetaSource.textContent = state.metaSource;
+
+                el.fileTypeBadge.textContent = state.fileType.toUpperCase();
+                el.fileTypeBadge.classList.remove('hidden');
+                el.uploadPrompt.classList.add('hidden');
+                el.fileInfoCard.classList.remove('hidden');
+                el.fallbackDpiBox.classList.toggle('hidden', !state.missingDpi);
+            }
+
+            // =================================================================
+            // 6. ALGORITMA AUTO-LAYOUT MAKSIMAL (ZERO-WASTE 0° + 90°)
+            // =================================================================
+            const EPS = 1e-6;
+
+            function fitCount(space, size, gap) {
+                if (size <= 0 || space + EPS < size) return 0;
+                return Math.floor((space + gap + EPS) / (size + gap));
+            }
+
+            function generateGrid(cols, rows, w, h, gap, rotated, startX = 0, startY = 0) {
+                const items = [];
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < cols; c++) {
+                        items.push({
+                            x: startX + c * (w + gap),
+                            y: startY + r * (h + gap),
+                            w,
+                            h,
+                            rotated
+                        });
+                    }
+                }
+                return items;
+            }
+
+            function calculateLayout() {
+                const { w, h } = getActiveItemSize();
+                if (!state.hasFile || w <= 0 || h <= 0) {
+                    state.layoutItems = [];
+                    return;
+                }
+
+                const W = Math.max(0, state.mediaW - 2 * state.margin);
+                const H = Math.max(0, state.mediaH - 2 * state.margin);
+                const g = state.gap;
+
+                if (W <= 0 || H <= 0) {
+                    state.layoutItems = [];
+                    return;
+                }
+
+                const cols0 = fitCount(W, w, g);
+                const rows0 = fitCount(H, h, g);
+                const pureNormal = generateGrid(cols0, rows0, w, h, g, false);
+
+                const cols90 = fitCount(W, h, g);
+                const rows90 = fitCount(H, w, g);
+                const pureRotated = generateGrid(cols90, rows90, h, w, g, true);
+
+                let best = [];
+                if (state.mode === 'normal') {
+                    best = pureNormal;
+                } else if (state.mode === 'rotated') {
+                    best = pureRotated;
+                } else {
+                    const candidates = [pureNormal, pureRotated];
+
+                    for (let r1 = 1; r1 <= rows0; r1++) {
+                        const usedH = r1 * h + (r1 - 1) * g;
+                        const r2 = fitCount(H - usedH - g, w, g);
+                        if (r2 > 0 && cols90 > 0) {
+                            candidates.push([
+                                ...generateGrid(cols0, r1, w, h, g, false, 0, 0),
+                                ...generateGrid(cols90, r2, h, w, g, true, 0, usedH + g)
+                            ]);
+                        }
+                    }
+
+                    for (let r1 = 1; r1 <= rows90; r1++) {
+                        const usedH = r1 * w + (r1 - 1) * g;
+                        const r2 = fitCount(H - usedH - g, h, g);
+                        if (r2 > 0 && cols0 > 0) {
+                            candidates.push([
+                                ...generateGrid(cols90, r1, h, w, g, true, 0, 0),
+                                ...generateGrid(cols0, r2, w, h, g, false, 0, usedH + g)
+                            ]);
+                        }
+                    }
+
+                    for (let c1 = 1; c1 <= cols0; c1++) {
+                        const usedW = c1 * w + (c1 - 1) * g;
+                        const c2 = fitCount(W - usedW - g, h, g);
+                        if (c2 > 0 && rows90 > 0) {
+                            candidates.push([
+                                ...generateGrid(c1, rows0, w, h, g, false, 0, 0),
+                                ...generateGrid(c2, rows90, h, w, g, true, usedW + g, 0)
+                            ]);
+                        }
+                    }
+
+                    for (let c1 = 1; c1 <= cols90; c1++) {
+                        const usedW = c1 * h + (c1 - 1) * g;
+                        const c2 = fitCount(W - usedW - g, w, g);
+                        if (c2 > 0 && rows0 > 0) {
+                            candidates.push([
+                                ...generateGrid(c1, rows90, h, w, g, true, 0, 0),
+                                ...generateGrid(c2, rows0, w, h, g, false, usedW + g, 0)
+                            ]);
+                        }
+                    }
+
+                    best = candidates.reduce((a, b) => (b.length > a.length ? b : a), []);
+                }
+
+                if (best.length > 0) {
+                    let maxX = 0, maxY = 0;
+                    for (const it of best) {
+                        maxX = Math.max(maxX, it.x + it.w);
+                        maxY = Math.max(maxY, it.y + it.h);
+                    }
+                    const offX = state.autoCenter ? state.margin + (W - maxX) / 2 : state.margin;
+                    const offY = state.autoCenter ? state.margin + (H - maxY) / 2 : state.margin;
+                    state.layoutItems = best.map(it => ({ ...it, x: it.x + offX, y: it.y + offY }));
+                } else {
+                    state.layoutItems = [];
+                }
+            }
+
+            // =================================================================
+            // 7. UPDATE STATISTIK, DPI EFEKTIF & PRATINJAU KANVAS (+CHECKERBOARD)
+            // =================================================================
+            function updatePngBgUI() {
+                const isTrans = state.pngTransparent;
+                el.btnBgTransparent.className = isTrans
+                    ? 'min-h-[42px] py-1.5 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 bg-white text-brand-700 shadow-sm'
+                    : 'min-h-[42px] py-1.5 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 text-slate-600 hover:text-slate-900';
+                el.btnBgWhite.className = !isTrans
+                    ? 'min-h-[42px] py-1.5 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 bg-white text-brand-700 shadow-sm'
+                    : 'min-h-[42px] py-1.5 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 text-slate-600 hover:text-slate-900';
+
+                el.quickToggleTransparent.className = isTrans
+                    ? 'min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 shrink-0 bg-brand-50 text-brand-700 border-brand-200'
+                    : 'min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 shrink-0 bg-white text-slate-600 border-slate-200';
+
+                el.btnExportPngLabel.textContent = isTrans
+                    ? 'Unduh PNG 300 DPI (Transparan)'
+                    : 'Unduh PNG 300 DPI (Putih Solid)';
+
+                el.bgHintText.innerHTML = isTrans
+                    ? 'Mode <strong>Transparan</strong> menjaga kanal alpha PNG/PDF (cocok untuk stiker die-cut / DTF).'
+                    : 'Mode <strong>Putih Solid</strong> mengisi seluruh latar media dengan warna putih (#FFFFFF).';
+            }
+
+            function updateCropQuickUI() {
+                el.quickToggleCrop.className = state.cropMarks
+                    ? 'min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 shrink-0 bg-brand-50 text-brand-700 border-brand-200'
+                    : 'min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 shrink-0 bg-white text-slate-600 border-slate-200';
+            }
+
+            function updateEffectiveDpiBadge() {
+                if (!state.hasFile) {
+                    el.effectiveDpiBadge.classList.add('hidden');
+                    return;
+                }
+                el.effectiveDpiBadge.classList.remove('hidden');
+
+                if (state.fileType === 'pdf') {
+                    el.effectiveDpiBadge.textContent = 'Vektor PDF (Tajam)';
+                    el.effectiveDpiBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200';
+                    return;
+                }
+
+                const { w, h } = getActiveItemSize();
+                const effDpi = Math.round(Math.min(state.pixelW / (w / 2.54), state.pixelH / (h / 2.54)));
+
+                if (effDpi >= 300) {
+                    el.effectiveDpiBadge.textContent = `Tajam • ${effDpi} DPI`;
+                    el.effectiveDpiBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200';
+                } else if (effDpi >= 150) {
+                    el.effectiveDpiBadge.textContent = `Cukup • ${effDpi} DPI`;
+                    el.effectiveDpiBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-amber-50 text-amber-700 border-amber-200';
+                } else {
+                    el.effectiveDpiBadge.textContent = `Rendah • ${effDpi} DPI`;
+                    el.effectiveDpiBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-rose-50 text-rose-700 border-rose-200';
+                }
+            }
+
+            function updateStats() {
+                const count = state.layoutItems.length;
+                const count0 = state.layoutItems.filter(i => !i.rotated).length;
+                const count90 = state.layoutItems.filter(i => i.rotated).length;
+                const { w, h } = getActiveItemSize();
+
+                el.statTotal.textContent = count;
+                if (count > 0) {
+                    el.navPreviewBadge.textContent = count;
+                    el.navPreviewBadge.classList.remove('hidden');
+                } else {
+                    el.navPreviewBadge.classList.add('hidden');
+                }
+
+                if (!state.hasFile) {
+                    el.statBreakdown.textContent = 'Unggah file untuk mulai';
+                } else if (count === 0) {
+                    el.statBreakdown.textContent = 'File melebihi media';
+                } else if (count0 > 0 && count90 > 0) {
+                    el.statBreakdown.textContent = `${count0} pcs 0° + ${count90} pcs 90°`;
+                } else if (count90 > 0) {
+                    el.statBreakdown.textContent = `${count90} pcs Putar (90°)`;
+                } else {
+                    el.statBreakdown.textContent = `${count0} pcs Normal (0°)`;
+                }
+
+                const mediaArea = state.mediaW * state.mediaH;
+                const usedArea = count * (w * h);
+                el.statEfficiency.textContent = (mediaArea > 0 ? (usedArea / mediaArea) * 100 : 0).toFixed(1);
+
+                const outPxW = Math.round((state.mediaW / 2.54) * 300);
+                const outPxH = Math.round((state.mediaH / 2.54) * 300);
+                el.statMediaSize.textContent = `${state.mediaW} × ${state.mediaH} cm`;
+                el.statMediaPx.textContent = `${outPxW} × ${outPxH} px @ 300 DPI`;
+
+                if (state.hasFile) {
+                    el.originalSizeText.textContent = `${state.origW.toFixed(2)} × ${state.origH.toFixed(2)} cm — Terkunci 1:1`;
+                    el.statActiveItem.textContent = `${w.toFixed(2)} × ${h.toFixed(2)} cm`;
+                    el.statActiveMode.textContent = state.sizeMode === 'original' ? 'Mode: Ukuran Asli (1:1)' : 'Mode: Ukuran Custom';
+                } else {
+                    el.originalSizeText.textContent = 'Belum ada file dimuat';
+                    el.statActiveItem.textContent = '-';
+                    el.statActiveMode.textContent = 'Belum ada file';
+                }
+
+                el.orientationLabel.textContent = state.mediaW > state.mediaH ? 'Landscape' : 'Portrait';
+                el.oversizeWarning.classList.toggle('hidden', !(state.hasFile && count === 0));
+
+                const canExport = state.hasFile && count > 0;
+                el.btnExportPDF.disabled = !canExport;
+                el.btnExportPNG.disabled = !canExport;
+                el.btnQuickPDF.disabled = !canExport;
+                el.btnQuickPNG.disabled = !canExport;
+
+                updateEffectiveDpiBadge();
+                updateFilenameField(false);
+            }
+
+            // Membuat pola checkerboard halus untuk pratinjau transparan
+            function createCheckerboardPattern(ctx) {
+                const tile = document.createElement('canvas');
+                tile.width = 16;
+                tile.height = 16;
+                const tCtx = tile.getContext('2d');
+                tCtx.fillStyle = '#ffffff';
+                tCtx.fillRect(0, 0, 16, 16);
+                tCtx.fillStyle = '#e2e8f0';
+                tCtx.fillRect(0, 0, 8, 8);
+                tCtx.fillRect(8, 8, 8, 8);
+                return ctx.createPattern(tile, 'repeat');
+            }
+
+            function drawPreview() {
+                const container = el.canvasContainer;
+                const canvas = el.previewCanvas;
+                if (!container || container.clientWidth === 0 || container.clientHeight === 0) return;
+
+                const ctx = canvas.getContext('2d');
+                const padTop = 34, padLeft = 40, padRight = 20, padBottom = 20;
+                const availW = Math.max(220, container.clientWidth - 32);
+                const availH = Math.max(260, container.clientHeight - 32);
+
+                const baseScale = Math.min((availW - padLeft - padRight) / state.mediaW, (availH - padTop - padBottom) / state.mediaH);
+                const scale = baseScale * state.zoom;
+
+                const paperW = state.mediaW * scale;
+                const paperH = state.mediaH * scale;
+                const totalW = paperW + padLeft + padRight;
+                const totalH = paperH + padTop + padBottom;
+
+                const dpr = window.devicePixelRatio || 1;
+                canvas.width = Math.round(totalW * dpr);
+                canvas.height = Math.round(totalH * dpr);
+                canvas.style.width = `${totalW}px`;
+                canvas.style.height = `${totalH}px`;
+                ctx.scale(dpr, dpr);
+                ctx.clearRect(0, 0, totalW, totalH);
+
+                // Bayangan & latar media (Checkerboard jika Transparan, Putih jika Solid)
+                ctx.save();
+                ctx.shadowColor = 'rgba(15, 23, 42, 0.14)';
+                ctx.shadowBlur = 20;
+                ctx.shadowOffsetY = 6;
+                ctx.fillStyle = state.pngTransparent ? createCheckerboardPattern(ctx) : '#ffffff';
+                ctx.fillRect(padLeft, padTop, paperW, paperH);
+                ctx.restore();
+
+                ctx.strokeStyle = '#cbd5e1';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(padLeft, padTop, paperW, paperH);
+
+                // Penggaris dimensi cm
+                ctx.fillStyle = '#64748b';
+                ctx.font = '600 11px Inter, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'bottom';
+                ctx.fillText(`${state.mediaW} cm`, padLeft + paperW / 2, padTop - 8);
+
+                ctx.save();
+                ctx.translate(padLeft - 12, padTop + paperH / 2);
+                ctx.rotate(-Math.PI / 2);
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'bottom';
+                ctx.fillText(`${state.mediaH} cm`, 0, 0);
+                ctx.restore();
+
+                // Batas area margin
+                if (state.margin > 0) {
+                    ctx.save();
+                    ctx.strokeStyle = '#94a3b8';
+                    ctx.setLineDash([4, 4]);
+                    ctx.lineWidth = 1;
+                    ctx.strokeRect(
+                        padLeft + state.margin * scale,
+                        padTop + state.margin * scale,
+                        Math.max(0, state.mediaW - 2 * state.margin) * scale,
+                        Math.max(0, state.mediaH - 2 * state.margin) * scale
+                    );
+                    ctx.restore();
+                }
+
+                if (!state.hasFile) {
+                    ctx.fillStyle = '#64748b';
+                    ctx.font = '600 13px Inter, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('Belum ada file dimuat', padLeft + paperW / 2, padTop + paperH / 2 - 8);
+                    ctx.font = '400 11px Inter, sans-serif';
+                    ctx.fillText('Unggah file atau muat contoh di tab Pengaturan', padLeft + paperW / 2, padTop + paperH / 2 + 12);
+                    return;
+                }
+
+                renderItemsToContext(ctx, state.previewCanvasSrc, padLeft, padTop, scale, false);
+            }
+
+            function renderItemsToContext(ctx, sourceCanvas, originX, originY, pxPerCm, isHighRes) {
+                const { w: activeW, h: activeH } = getActiveItemSize();
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = 'high';
+
+                for (const item of state.layoutItems) {
+                    const x = originX + item.x * pxPerCm;
+                    const y = originY + item.y * pxPerCm;
+                    const w = item.w * pxPerCm;
+                    const h = item.h * pxPerCm;
+
+                    if (sourceCanvas) {
+                        ctx.save();
+                        if (item.rotated) {
+                            ctx.translate(x + w / 2, y + h / 2);
+                            ctx.rotate(-Math.PI / 2);
+                            ctx.drawImage(sourceCanvas, -h / 2, -w / 2, h, w);
+                        } else {
+                            ctx.drawImage(sourceCanvas, x, y, w, h);
+                        }
+                        ctx.restore();
+                    }
+
+                    if (!isHighRes) {
+                        ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
+                        ctx.lineWidth = 0.8;
+                        ctx.strokeRect(x, y, w, h);
+
+                        if (w > 46 && h > 22) {
+                            ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+                            ctx.fillRect(x + 3, y + 3, Math.min(w - 6, 70), 14);
+                            ctx.fillStyle = '#ffffff';
+                            ctx.font = '600 8px Inter, sans-serif';
+                            ctx.textAlign = 'left';
+                            ctx.textBaseline = 'middle';
+                            ctx.fillText(`${activeW.toFixed(1)}×${activeH.toFixed(1)} ${item.rotated ? '90°' : '0°'}`, x + 6, y + 10);
+                        }
+                    }
+
+                    if (state.cropMarks) {
+                        const markLen = isHighRes ? (0.25 * pxPerCm) : Math.min(pxPerCm * 0.25, Math.min(w, h) * 0.18);
+                        ctx.strokeStyle = '#334155';
+                        // 0.15 mm = 0.015 cm
+                        ctx.lineWidth = isHighRes ? Math.max(1.5, 0.015 * pxPerCm) : 1;
+                        ctx.beginPath();
+                        ctx.moveTo(x, y + markLen); ctx.lineTo(x, y); ctx.lineTo(x + markLen, y);
+                        ctx.moveTo(x + w - markLen, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + markLen);
+                        ctx.moveTo(x, y + h - markLen); ctx.lineTo(x, y + h); ctx.lineTo(x + markLen, y + h);
+                        ctx.moveTo(x + w - markLen, y + h); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w, y + h - markLen);
+                        ctx.stroke();
+                    }
+                }
+            }
+
+            function refreshAll() {
+                calculateLayout();
+                updateStats();
+                drawPreview();
+            }
+
+            // =================================================================
+            // 8. EKSPOR PDF LOSSLESS (pdf-lib) & PNG 300 DPI (TRANSPARAN / PUTIH)
+            // =================================================================
+            function cmToPt(cm) {
+                return (cm * 72) / 2.54;
+            }
+
+            async function exportPDFLossless() {
+                if (!state.hasFile || state.layoutItems.length === 0 || !state.originalBytes) return;
+                if (!window.PDFLib) {
+                    showToast('Library pdf-lib gagal dimuat.', 'error');
+                    return;
+                }
+
+                const outName = sanitizeFilename(el.outputFileName.value);
+                setLoading(true, 'Menyusun PDF 1:1 Lossless...', `Menyematkan data ${state.fileType.toUpperCase()} asli tanpa rasterisasi`);
+
+                try {
+                    const { PDFDocument, degrees, rgb } = PDFLib;
+                    const pdfDoc = await PDFDocument.create();
+                    const pageW = cmToPt(state.mediaW);
+                    const pageH = cmToPt(state.mediaH);
+                    const page = pdfDoc.addPage([pageW, pageH]);
+
+                    const { w: activeW, h: activeH } = getActiveItemSize();
+                    const origPtW = cmToPt(activeW);
+                    const origPtH = cmToPt(activeH);
+
+                    let embeddedPage = null;
+                    let embeddedImage = null;
+
+                    if (state.fileType === 'pdf') {
+                        const [srcPage] = await pdfDoc.embedPdf(state.originalBytes, [0]);
+                        embeddedPage = srcPage;
+                    } else if (state.fileType === 'png') {
+                        embeddedImage = await pdfDoc.embedPng(state.originalBytes);
+                    } else if (state.fileType === 'jpeg') {
+                        embeddedImage = await pdfDoc.embedJpg(state.originalBytes);
+                    }
+
+                    for (const item of state.layoutItems) {
+                        const left = cmToPt(item.x);
+                        const bottom = cmToPt(state.mediaH - item.y - item.h);
+                        const boxW = cmToPt(item.w);
+                        const boxH = cmToPt(item.h);
+
+                        const drawOpts = item.rotated
+                            ? { x: left + boxW, y: bottom, width: origPtW, height: origPtH, rotate: degrees(90) }
+                            : { x: left, y: bottom, width: origPtW, height: origPtH, rotate: degrees(0) };
+
+                        if (embeddedPage) {
+                            page.drawPage(embeddedPage, drawOpts);
+                        } else if (embeddedImage) {
+                            page.drawImage(embeddedImage, drawOpts);
+                        }
+
+                        // Tanda potong vektor 0.15 mm (~0.425 pt)
+                        if (state.cropMarks) {
+                            const m = Math.min(cmToPt(0.25), Math.min(boxW, boxH) * 0.15);
+                            const lineOpts = { thickness: 0.425, color: rgb(0.25, 0.25, 0.25) };
+                            page.drawLine({ start: { x: left, y: bottom + m }, end: { x: left, y: bottom }, ...lineOpts });
+                            page.drawLine({ start: { x: left, y: bottom }, end: { x: left + m, y: bottom }, ...lineOpts });
+                            page.drawLine({ start: { x: left + boxW - m, y: bottom }, end: { x: left + boxW, y: bottom }, ...lineOpts });
+                            page.drawLine({ start: { x: left + boxW, y: bottom }, end: { x: left + boxW, y: bottom + m }, ...lineOpts });
+                            page.drawLine({ start: { x: left, y: bottom + boxH - m }, end: { x: left, y: bottom + boxH }, ...lineOpts });
+                            page.drawLine({ start: { x: left, y: bottom + boxH }, end: { x: left + m, y: bottom + boxH }, ...lineOpts });
+                            page.drawLine({ start: { x: left + boxW - m, y: bottom + boxH }, end: { x: left + boxW, y: bottom + boxH }, ...lineOpts });
+                            page.drawLine({ start: { x: left + boxW, y: bottom + boxH }, end: { x: left + boxW, y: bottom + boxH - m }, ...lineOpts });
+                        }
+                    }
+
+                    const pdfBytes = await pdfDoc.save();
+                    const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${outName}.pdf`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+
+                    showToast(`PDF Lossless "${outName}.pdf" berhasil diunduh!`);
+                } catch (err) {
+                    console.error(err);
+                    showToast('Gagal mengekspor PDF. Pastikan file input tidak terenkripsi.', 'error');
+                } finally {
+                    setLoading(false);
+                }
+            }
+
+            async function exportPNG300Dpi() {
+                if (!state.hasFile || state.layoutItems.length === 0) return;
+
+                const outName = sanitizeFilename(el.outputFileName.value);
+                const outW = Math.round((state.mediaW / 2.54) * 300);
+                const outH = Math.round((state.mediaH / 2.54) * 300);
+                const bgModeText = state.pngTransparent ? 'Transparan (Alpha)' : 'Putih Solid';
+                setLoading(true, `Merender PNG 300 DPI (${bgModeText})...`, `${outW} × ${outH} px + Injeksi Metadata pHYs`);
+
+                try {
+                    const pxPerCm = 300 / 2.54;
+                    let highResSource = state.previewCanvasSrc;
+
+                    if (state.fileType === 'pdf' && state.pdfDocProxy) {
+                        const page = await state.pdfDocProxy.getPage(1);
+                        const vp1 = page.getViewport({ scale: 1 });
+                        const { w: activeW, h: activeH } = getActiveItemSize();
+                        const scale = Math.max((activeW * pxPerCm) / vp1.width, (activeH * pxPerCm) / vp1.height);
+                        const vpHigh = page.getViewport({ scale });
+
+                        const pdfCanvas = document.createElement('canvas');
+                        pdfCanvas.width = Math.round(vpHigh.width);
+                        pdfCanvas.height = Math.round(vpHigh.height);
+                        const pCtx = pdfCanvas.getContext('2d');
+                        if (!state.pngTransparent) {
+                            pCtx.fillStyle = '#ffffff';
+                            pCtx.fillRect(0, 0, pdfCanvas.width, pdfCanvas.height);
+                        }
+                        await page.render({
+                            canvasContext: pCtx,
+                            viewport: vpHigh,
+                            background: state.pngTransparent ? 'rgba(0,0,0,0)' : '#ffffff'
+                        }).promise;
+                        highResSource = pdfCanvas;
+                    }
+
+                    const offCanvas = document.createElement('canvas');
+                    offCanvas.width = outW;
+                    offCanvas.height = outH;
+                    const ctx = offCanvas.getContext('2d');
+
+                    // Jika Putih Solid, isi background putih. Jika Transparan, biarkan alpha 0!
+                    if (!state.pngTransparent) {
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, outW, outH);
+                    } else {
+                        ctx.clearRect(0, 0, outW, outH);
+                    }
+
+                    renderItemsToContext(ctx, highResSource, 0, 0, pxPerCm, true);
+
+                    const rawBlob = await new Promise(res => offCanvas.toBlob(res, 'image/png'));
+                    if (!rawBlob) throw new Error('Gagal membuat PNG');
+                    const rawBuf = await rawBlob.arrayBuffer();
+                    const physBytes = injectPngPhys300Dpi(rawBuf);
+                    const finalBlob = new Blob([physBytes], { type: 'image/png' });
+
+                    const url = URL.createObjectURL(finalBlob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${outName}.png`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+
+                    showToast(`PNG 300 DPI (${bgModeText}) "${outName}.png" berhasil diunduh!`);
+                } catch (err) {
+                    console.error(err);
+                    showToast('Gagal mengekspor PNG 300 DPI (ukuran media terlalu besar untuk memori browser).', 'error');
+                } finally {
+                    setLoading(false);
+                }
+            }
+
+            // =================================================================
+            // 9. EVENT LISTENERS
+            // =================================================================
+            function setSizeMode(mode) {
+                state.sizeMode = mode;
+                const isCustom = mode === 'custom';
+                el.tabSizeOriginal.className = isCustom
+                    ? 'min-h-[40px] py-1.5 px-2 rounded-lg text-xs font-semibold transition text-slate-600 hover:text-slate-900'
+                    : 'min-h-[40px] py-1.5 px-2 rounded-lg text-xs font-semibold transition bg-white text-brand-700 shadow-sm';
+                el.tabSizeCustom.className = isCustom
+                    ? 'min-h-[40px] py-1.5 px-2 rounded-lg text-xs font-semibold transition bg-white text-brand-700 shadow-sm'
+                    : 'min-h-[40px] py-1.5 px-2 rounded-lg text-xs font-semibold transition text-slate-600 hover:text-slate-900';
+                el.panelSizeOriginal.classList.toggle('hidden', isCustom);
+                el.panelSizeCustom.classList.toggle('hidden', !isCustom);
+                refreshAll();
+            }
+
+            el.tabSizeOriginal.addEventListener('click', () => setSizeMode('original'));
+            el.tabSizeCustom.addEventListener('click', () => setSizeMode('custom'));
+
+            el.customItemW.addEventListener('input', () => {
+                const v = parseFloat(el.customItemW.value);
+                if (!isNaN(v) && v >= 0.5) {
+                    state.customW = v;
+                    if (state.lockRatio && state.origW > 0 && state.origH > 0) {
+                        state.customH = Number((v * (state.origH / state.origW)).toFixed(2));
+                        el.customItemH.value = state.customH;
+                    }
+                    refreshAll();
+                }
+            });
+
+            el.customItemH.addEventListener('input', () => {
+                const v = parseFloat(el.customItemH.value);
+                if (!isNaN(v) && v >= 0.5) {
+                    state.customH = v;
+                    if (state.lockRatio && state.origW > 0 && state.origH > 0) {
+                        state.customW = Number((v * (state.origW / state.origH)).toFixed(2));
+                        el.customItemW.value = state.customW;
+                    }
+                    refreshAll();
+                }
+            });
+
+            el.btnLockRatio.addEventListener('click', () => {
+                state.lockRatio = !state.lockRatio;
+                if (state.lockRatio) {
+                    el.btnLockRatio.className = 'min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition bg-brand-50 text-brand-700 border-brand-200';
+                    el.lockRatioIcon.setAttribute('data-lucide', 'link');
+                    el.lockRatioText.textContent = 'Kunci Rasio: Aktif';
+                } else {
+                    el.btnLockRatio.className = 'min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition bg-white text-slate-600 border-slate-300';
+                    el.lockRatioIcon.setAttribute('data-lucide', 'unlink');
+                    el.lockRatioText.textContent = 'Kunci Rasio: Bebas';
+                }
+                lucide.createIcons();
+            });
+
+            el.btnResetOriginal.addEventListener('click', () => {
+                if (!state.hasFile) return;
+                state.customW = Number(state.origW.toFixed(2));
+                state.customH = Number(state.origH.toFixed(2));
+                el.customItemW.value = state.customW;
+                el.customItemH.value = state.customH;
+                refreshAll();
+                showToast('Ukuran dikembalikan ke ukuran asli.');
+            });
+
+            el.fallbackDpiSelect.addEventListener('change', () => {
+                if (!state.hasFile || !state.missingDpi) return;
+                const dpi = Number(el.fallbackDpiSelect.value);
+                state.assumedDpi = dpi;
+                state.origW = (state.pixelW / dpi) * 2.54;
+                state.origH = (state.pixelH / dpi) * 2.54;
+                state.customW = Number(state.origW.toFixed(2));
+                state.customH = Number(state.origH.toFixed(2));
+                el.customItemW.value = state.customW;
+                el.customItemH.value = state.customH;
+                state.metaSource = `Asumsi ${dpi} DPI (Tanpa metadata DPI)`;
+                el.fileMetaSource.textContent = state.metaSource;
+                refreshAll();
+            });
+
+            el.mediaPreset.addEventListener('change', (e) => {
+                const val = e.target.value;
+                const labelMap = { '31x47': 'A3Plus', '29.7x42': 'A3', '21x29.7': 'A4', '21.5x33': 'F4', '60x100': 'Roll60x100', 'custom': '' };
+                state.mediaPresetLabel = labelMap[val] || '';
+                if (val !== 'custom') {
+                    const [w, h] = val.split('x').map(Number);
+                    state.mediaW = w;
+                    state.mediaH = h;
+                    el.mediaWidth.value = w;
+                    el.mediaHeight.value = h;
+                    refreshAll();
+                }
+            });
+
+            el.btnSwapOrientation.addEventListener('click', () => {
+                const tmp = state.mediaW;
+                state.mediaW = state.mediaH;
+                state.mediaH = tmp;
+                el.mediaWidth.value = state.mediaW;
+                el.mediaHeight.value = state.mediaH;
+                el.mediaPreset.value = 'custom';
+                state.mediaPresetLabel = '';
+                refreshAll();
+            });
+
+            function bindNumInput(inputEl, key, minVal, isMedia = false) {
+                inputEl.addEventListener('input', () => {
+                    const v = parseFloat(inputEl.value);
+                    if (!isNaN(v) && v >= minVal) {
+                        state[key] = v;
+                        if (isMedia) {
+                            el.mediaPreset.value = 'custom';
+                            state.mediaPresetLabel = '';
+                        }
+                        refreshAll();
+                    }
+                });
+            }
+
+            bindNumInput(el.mediaWidth, 'mediaW', 1, true);
+            bindNumInput(el.mediaHeight, 'mediaH', 1, true);
+            bindNumInput(el.mediaMargin, 'margin', 0, false);
+            bindNumInput(el.itemGap, 'gap', 0, false);
+
+            el.layoutModes.forEach(r => r.addEventListener('change', (e) => {
+                state.mode = e.target.value;
+                refreshAll();
+            }));
+
+            el.toggleCropMarks.addEventListener('change', (e) => {
+                state.cropMarks = e.target.checked;
+                updateCropQuickUI();
+                drawPreview();
+            });
+
+            el.quickToggleCrop.addEventListener('click', () => {
+                state.cropMarks = !state.cropMarks;
+                el.toggleCropMarks.checked = state.cropMarks;
+                updateCropQuickUI();
+                drawPreview();
+            });
+
+            el.toggleAutoCenter.addEventListener('change', (e) => {
+                state.autoCenter = e.target.checked;
+                refreshAll();
+            });
+
+            // Toggle Background Transparan vs Putih
+            function setPngTransparent(isTrans) {
+                state.pngTransparent = isTrans;
+                updatePngBgUI();
+                drawPreview();
+            }
+
+            el.btnBgTransparent.addEventListener('click', () => setPngTransparent(true));
+            el.btnBgWhite.addEventListener('click', () => setPngTransparent(false));
+            el.quickToggleTransparent.addEventListener('click', () => setPngTransparent(!state.pngTransparent));
+
+            // Kontrol Zoom Kanvas
+            function setZoom(newZoom) {
+                state.zoom = Math.min(3, Math.max(0.5, Number(newZoom.toFixed(2))));
+                el.btnZoomFit.textContent = `${Math.round(state.zoom * 100)}%`;
+                drawPreview();
+            }
+
+            el.btnZoomIn.addEventListener('click', () => setZoom(state.zoom + 0.25));
+            el.btnZoomOut.addEventListener('click', () => setZoom(state.zoom - 0.25));
+            el.btnZoomFit.addEventListener('click', () => setZoom(1));
+
+            el.outputFileName.addEventListener('input', () => {
+                state.userEditedFilename = true;
+            });
+
+            el.btnAutoName.addEventListener('click', () => {
+                updateFilenameField(true);
+            });
+
+            // Upload & Drag-Drop
+            el.dropZone.addEventListener('click', (e) => {
+                if (e.target.closest('#btnRemoveFile')) return;
+                el.fileInput.click();
+            });
+            el.fileInput.addEventListener('change', (e) => {
+                if (e.target.files.length > 0) handleFileUpload(e.target.files[0]);
+            });
+            el.dropZone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                el.dropZone.classList.add('border-brand-500', 'bg-brand-50/50');
+            });
+            el.dropZone.addEventListener('dragleave', () => {
+                el.dropZone.classList.remove('border-brand-500', 'bg-brand-50/50');
+            });
+            el.dropZone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                el.dropZone.classList.remove('border-brand-500', 'bg-brand-50/50');
+                if (e.dataTransfer.files.length > 0) handleFileUpload(e.dataTransfer.files[0]);
+            });
+
+            el.btnRemoveFile.addEventListener('click', (e) => {
+                e.stopPropagation();
+                state.hasFile = false;
+                state.originalBytes = null;
+                state.pdfDocProxy = null;
+                state.previewCanvasSrc = null;
+                state.origW = 0;
+                state.origH = 0;
+                state.missingDpi = false;
+                el.fileInput.value = '';
+                el.fileTypeBadge.classList.add('hidden');
+                el.uploadPrompt.classList.remove('hidden');
+                el.fileInfoCard.classList.add('hidden');
+                el.fallbackDpiBox.classList.add('hidden');
+                setLoading(false);
+                refreshAll();
+            });
+
+            el.btnUseSample.addEventListener('click', loadSampleDesign);
+            el.btnExportPDF.addEventListener('click', exportPDFLossless);
+            el.btnExportPNG.addEventListener('click', exportPNG300Dpi);
+            el.btnQuickPDF.addEventListener('click', exportPDFLossless);
+            el.btnQuickPNG.addEventListener('click', exportPNG300Dpi);
+
+            window.addEventListener('resize', applyResponsiveView);
+
+            // Inisialisasi awal
+            updatePngBgUI();
+            updateCropQuickUI();
+            applyResponsiveView();
+            refreshAll();
+        });
+    </script>
+</body>
+</html>

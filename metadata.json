@@ -1,0 +1,6 @@
+{
+  "name": "AUTO LAYOUT CETAK PRO by ARUNIKA",
+  "description": "Aplikasi auto-layout cetak presisi skala 1:1 & custom dengan ekspor PDF vektor lossless dan PNG transparan 300 DPI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
