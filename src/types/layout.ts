@@ -2,6 +2,7 @@ export type FileType = 'pdf' | 'png' | 'jpeg';
 export type SizeMode = 'original' | 'custom';
 export type LayoutMode = 'auto' | 'normal' | 'rotated';
 export type MobileTab = 'settings' | 'preview' | 'export';
+export type QtyMode = 'fill' | 'exact';
 
 export interface MediaPresetOption {
   value: string;
@@ -38,6 +39,13 @@ export interface LayoutItem {
   rotated: boolean;
 }
 
+export interface PlacedLayoutItem extends LayoutItem {
+  fileId: string;
+  fileIndex: number;
+  activeW: number;
+  activeH: number;
+}
+
 export interface LoadedDesignFile {
   fileType: FileType;
   fileName: string;
@@ -53,6 +61,35 @@ export interface LoadedDesignFile {
   origH: number;
   metaSource: string;
   missingDpi: boolean;
+}
+
+export interface DesignFileEntry {
+  id: string;
+  file: LoadedDesignFile;
+  assumedDpi: number;
+  sizeMode: SizeMode;
+  customWInput: string;
+  customHInput: string;
+  lockRatio: boolean;
+  qtyMode: QtyMode;
+  qty: number;
+}
+
+export interface MultiFilePackSpec {
+  id: string;
+  w: number;
+  h: number;
+  qtyMode: QtyMode;
+  qty: number;
+}
+
+export interface MultiLayoutResult {
+  items: PlacedLayoutItem[];
+  totalRequested: number;
+  totalPlaced: number;
+  unplacedCount: number;
+  placedByFile: Record<string, number>;
+  requestedByFile: Record<string, number>;
 }
 
 export interface EffectiveDpiStatus {

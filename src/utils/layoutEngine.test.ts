@@ -2,13 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateLayout,
+  calculateMultiFileLayout,
   calculateEffectiveDpi,
   calculatePrintCost,
   cmToPt,
   computeLayoutStats,
+  computeMultiLayoutStats,
+  findFitToOneSheetScale,
   fitCount,
   formatRupiah,
   generateSmartFilename,
+  getFileBadgeLetter,
   sanitizeFilename,
 } from './layoutEngine';
 import { injectPngPhys300Dpi, parseJpegDpi, parsePngPhys } from './binaryMetadata';
@@ -307,5 +311,119 @@ test('saved media preset creation, upsert, deletion, and safe JSON parsing work 
   // Delete removes target id
   const afterDelete = deleteSavedMediaPreset(secondInsert.presets, 'p1');
   assert.equal(afterDelete.length, 0);
+});
+
+test('calculateMultiFileLayout packs File A (10 pcs) + File B (10 pcs) + random File C into 1 sheet with zero overlap', () => {
+  const result = calculateMultiFileLayout({
+    mediaW: 31,
+    mediaH: 47,
+    margin: 0.5,
+    gap: 0.2,
+    mode: 'auto',
+    autoCenter: true,
+    files: [
+      { id: 'A', w: 6, h: 6, qtyMode: 'exact', qty: 10 },
+      { id: 'B', w: 8, h: 5, qtyMode: 'exact', qty: 10 },
+      { id: 'C', w: 4, h: 9, qtyMode: 'exact', qty: 5 },
+    ],
+  });
+
+  assert.equal(result.totalRequested, 25);
+  assert.equal(result.totalPlaced, 25);
+  assert.equal(result.unplacedCount, 0);
+  assert.equal(result.placedByFile['A'], 10);
+  assert.equal(result.placedByFile['B'], 10);
+  assert.equal(result.placedByFile['C'], 5);
+
+  // Check bounds, margin, and zero overlap with 0.2 cm gap
+  for (let i = 0; i < result.items.length; i++) {
+    const a = result.items[i];
+    assert.ok(a.x >= 0.5 - 1e-5, 'respects left margin');
+    assert.ok(a.y >= 0.5 - 1e-5, 'respects top margin');
+    assert.ok(a.x + a.w <= 31 - 0.5 + 1e-5, 'respects right margin');
+    assert.ok(a.y + a.h <= 47 - 0.5 + 1e-5, 'respects bottom margin');
+
+    for (let j = i + 1; j < result.items.length; j++) {
+      const b = result.items[j];
+      const overlaps =
+        a.x < b.x + b.w + 0.2 - 1e-4 &&
+        a.x + a.w + 0.2 > b.x + 1e-4 &&
+        a.y < b.y + b.h + 0.2 - 1e-4 &&
+        a.y + a.h + 0.2 > b.y + 1e-4;
+      assert.equal(overlaps, false, `Items ${i} and ${j} must not overlap or violate gap`);
+    }
+  }
+
+  const multiStats = computeMultiLayoutStats({
+    items: result.items,
+    fileCount: 3,
+    mediaW: 31,
+    mediaH: 47,
+  });
+  assert.equal(multiStats.count, 25);
+  assert.ok(multiStats.efficiency > 60);
+  assert.equal(getFileBadgeLetter(0), 'A');
+  assert.equal(getFileBadgeLetter(2), 'C');
+});
+
+test('calculateMultiFileLayout supports mixing exact qty files with a fill-remaining file and fit-to-1-sheet scaling', () => {
+  // Exact A (10 pcs) + Fill B (fills leftover space on 1 sheet)
+  const mixed = calculateMultiFileLayout({
+    mediaW: 31,
+    mediaH: 47,
+    margin: 0,
+    gap: 0,
+    mode: 'auto',
+    autoCenter: true,
+    files: [
+      { id: 'A', w: 10, h: 7, qtyMode: 'exact', qty: 10 },
+      { id: 'B', w: 5, h: 5, qtyMode: 'fill', qty: 0 },
+    ],
+  });
+  assert.equal(mixed.placedByFile['A'], 10);
+  assert.ok(mixed.placedByFile['B'] > 10, 'Fill file B should occupy remaining sheet space');
+  assert.equal(mixed.unplacedCount, 0);
+
+  // Oversized exact batch: 10x(10x10) + 10x(10x10) = 2000 cm2 > A3+ (1457 cm2) -> needs scaling
+  const overflowFiles = [
+    { id: 'A', w: 10, h: 10, qtyMode: 'exact' as const, qty: 10 },
+    { id: 'B', w: 10, h: 10, qtyMode: 'exact' as const, qty: 10 },
+  ];
+  const beforeFit = calculateMultiFileLayout({
+    mediaW: 31,
+    mediaH: 47,
+    margin: 0,
+    gap: 0,
+    mode: 'auto',
+    autoCenter: true,
+    files: overflowFiles,
+  });
+  assert.ok(beforeFit.unplacedCount > 0);
+
+  const scale = findFitToOneSheetScale({
+    mediaW: 31,
+    mediaH: 47,
+    margin: 0,
+    gap: 0,
+    files: overflowFiles,
+    mode: 'auto',
+  });
+  assert.ok(scale !== null && scale > 0.5 && scale < 1);
+
+  const afterFit = calculateMultiFileLayout({
+    mediaW: 31,
+    mediaH: 47,
+    margin: 0,
+    gap: 0,
+    mode: 'auto',
+    autoCenter: true,
+    files: overflowFiles.map((f) => ({
+      ...f,
+      w: Number((f.w * scale!).toFixed(2)),
+      h: Number((f.h * scale!).toFixed(2)),
+    })),
+  });
+  assert.equal(afterFit.unplacedCount, 0);
+  assert.equal(afterFit.totalPlaced, 20);
 });
 

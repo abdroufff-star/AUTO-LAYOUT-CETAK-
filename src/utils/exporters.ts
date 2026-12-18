@@ -1,5 +1,5 @@
-import { PDFDocument, degrees, rgb } from 'pdf-lib';
-import type { LayoutItem, LoadedDesignFile } from '../types/layout';
+import { PDFDocument, type PDFEmbeddedPage, type PDFImage, degrees, rgb } from 'pdf-lib';
+import type { LoadedDesignFile, PlacedLayoutItem } from '../types/layout';
 import { injectPngPhys300Dpi } from './binaryMetadata';
 import { renderItemsToContext } from './fileProcessor';
 import { cmToPt, sanitizeFilename } from './layoutEngine';
@@ -16,16 +16,14 @@ function triggerDownload(blob: Blob, filename: string) {
 }
 
 export async function exportPDFLossless(params: {
-  file: LoadedDesignFile;
-  items: LayoutItem[];
+  filesById: Map<string, LoadedDesignFile>;
+  items: PlacedLayoutItem[];
   mediaW: number;
   mediaH: number;
-  activeW: number;
-  activeH: number;
   cropMarks: boolean;
   rawOutputName: string;
 }): Promise<string> {
-  const { file, items, mediaW, mediaH, activeW, activeH, cropMarks, rawOutputName } = params;
+  const { filesById, items, mediaW, mediaH, cropMarks, rawOutputName } = params;
   const outName = sanitizeFilename(rawOutputName);
 
   const pdfDoc = await PDFDocument.create();
@@ -33,19 +31,23 @@ export async function exportPDFLossless(params: {
   const pageH = cmToPt(mediaH);
   const page = pdfDoc.addPage([pageW, pageH]);
 
-  const origPtW = cmToPt(activeW);
-  const origPtH = cmToPt(activeH);
+  const embeddedPages = new Map<string, PDFEmbeddedPage>();
+  const embeddedImages = new Map<string, PDFImage>();
 
-  let embeddedPage = null;
-  let embeddedImage = null;
-
-  if (file.fileType === 'pdf') {
-    const [srcPage] = await pdfDoc.embedPdf(file.originalBytes, [0]);
-    embeddedPage = srcPage;
-  } else if (file.fileType === 'png') {
-    embeddedImage = await pdfDoc.embedPng(file.originalBytes);
-  } else if (file.fileType === 'jpeg') {
-    embeddedImage = await pdfDoc.embedJpg(file.originalBytes);
+  const uniqueFileIds = Array.from(new Set(items.map((it) => it.fileId)));
+  for (const fileId of uniqueFileIds) {
+    const file = filesById.get(fileId);
+    if (!file) continue;
+    if (file.fileType === 'pdf') {
+      const [srcPage] = await pdfDoc.embedPdf(file.originalBytes, [0]);
+      embeddedPages.set(fileId, srcPage);
+    } else if (file.fileType === 'png') {
+      const img = await pdfDoc.embedPng(file.originalBytes);
+      embeddedImages.set(fileId, img);
+    } else if (file.fileType === 'jpeg') {
+      const img = await pdfDoc.embedJpg(file.originalBytes);
+      embeddedImages.set(fileId, img);
+    }
   }
 
   for (const item of items) {
@@ -53,15 +55,20 @@ export async function exportPDFLossless(params: {
     const bottom = cmToPt(mediaH - item.y - item.h);
     const boxW = cmToPt(item.w);
     const boxH = cmToPt(item.h);
+    const origPtW = cmToPt(item.activeW);
+    const origPtH = cmToPt(item.activeH);
 
     const drawOpts = item.rotated
       ? { x: left + boxW, y: bottom, width: origPtW, height: origPtH, rotate: degrees(90) }
       : { x: left, y: bottom, width: origPtW, height: origPtH, rotate: degrees(0) };
 
-    if (embeddedPage) {
-      page.drawPage(embeddedPage, drawOpts);
-    } else if (embeddedImage) {
-      page.drawImage(embeddedImage, drawOpts);
+    const embPage = embeddedPages.get(item.fileId);
+    const embImg = embeddedImages.get(item.fileId);
+
+    if (embPage) {
+      page.drawPage(embPage, drawOpts);
+    } else if (embImg) {
+      page.drawImage(embImg, drawOpts);
     }
 
     // 0.15 mm vector crop marks (~0.425 pt)
@@ -122,59 +129,59 @@ export async function exportPDFLossless(params: {
 }
 
 export async function exportPNG300Dpi(params: {
-  file: LoadedDesignFile;
-  items: LayoutItem[];
+  filesById: Map<string, LoadedDesignFile>;
+  items: PlacedLayoutItem[];
   mediaW: number;
   mediaH: number;
-  activeW: number;
-  activeH: number;
   cropMarks: boolean;
   pngTransparent: boolean;
   rawOutputName: string;
 }): Promise<string> {
-  const {
-    file,
-    items,
-    mediaW,
-    mediaH,
-    activeW,
-    activeH,
-    cropMarks,
-    pngTransparent,
-    rawOutputName,
-  } = params;
+  const { filesById, items, mediaW, mediaH, cropMarks, pngTransparent, rawOutputName } = params;
 
   const outName = sanitizeFilename(rawOutputName);
   const outW = Math.round((mediaW / 2.54) * 300);
   const outH = Math.round((mediaH / 2.54) * 300);
   const pxPerCm = 300 / 2.54;
 
-  let highResSource: HTMLCanvasElement = file.previewCanvasSrc;
+  const highResSources = new Map<string, HTMLCanvasElement>();
+  const uniqueFileIds = Array.from(new Set(items.map((it) => it.fileId)));
 
-  if (file.fileType === 'pdf' && file.pdfDocProxy) {
-    const page = await file.pdfDocProxy.getPage(1);
-    const vp1 = page.getViewport({ scale: 1 });
-    const scale = Math.max((activeW * pxPerCm) / vp1.width, (activeH * pxPerCm) / vp1.height);
-    const vpHigh = page.getViewport({ scale });
+  for (const fileId of uniqueFileIds) {
+    const file = filesById.get(fileId);
+    if (!file) continue;
 
-    const pdfCanvas = document.createElement('canvas');
-    pdfCanvas.width = Math.round(vpHigh.width);
-    pdfCanvas.height = Math.round(vpHigh.height);
-    const pCtx = pdfCanvas.getContext('2d');
-    if (!pCtx) throw new Error('Kanvas 2D tidak tersedia.');
+    if (file.fileType === 'pdf' && file.pdfDocProxy) {
+      const sampleItem = items.find((it) => it.fileId === fileId);
+      const targetW = sampleItem?.activeW ?? file.origW;
+      const targetH = sampleItem?.activeH ?? file.origH;
 
-    if (!pngTransparent) {
-      pCtx.fillStyle = '#ffffff';
-      pCtx.fillRect(0, 0, pdfCanvas.width, pdfCanvas.height);
+      const page = await file.pdfDocProxy.getPage(1);
+      const vp1 = page.getViewport({ scale: 1 });
+      const scale = Math.max((targetW * pxPerCm) / vp1.width, (targetH * pxPerCm) / vp1.height);
+      const vpHigh = page.getViewport({ scale });
+
+      const pdfCanvas = document.createElement('canvas');
+      pdfCanvas.width = Math.round(vpHigh.width);
+      pdfCanvas.height = Math.round(vpHigh.height);
+      const pCtx = pdfCanvas.getContext('2d');
+      if (!pCtx) throw new Error('Kanvas 2D tidak tersedia.');
+
+      if (!pngTransparent) {
+        pCtx.fillStyle = '#ffffff';
+        pCtx.fillRect(0, 0, pdfCanvas.width, pdfCanvas.height);
+      }
+
+      await page.render({
+        canvasContext: pCtx,
+        canvas: pdfCanvas,
+        viewport: vpHigh,
+        background: pngTransparent ? 'rgba(0,0,0,0)' : '#ffffff',
+      }).promise;
+      highResSources.set(fileId, pdfCanvas);
+    } else {
+      highResSources.set(fileId, file.previewCanvasSrc);
     }
-
-    await page.render({
-      canvasContext: pCtx,
-      canvas: pdfCanvas,
-      viewport: vpHigh,
-      background: pngTransparent ? 'rgba(0,0,0,0)' : '#ffffff',
-    }).promise;
-    highResSource = pdfCanvas;
   }
 
   const offCanvas = document.createElement('canvas');
@@ -192,15 +199,14 @@ export async function exportPNG300Dpi(params: {
 
   renderItemsToContext({
     ctx,
-    sourceCanvas: highResSource,
+    sourcesByFileId: highResSources,
     items,
-    activeW,
-    activeH,
     originX: 0,
     originY: 0,
     pxPerCm,
     cropMarks,
     isHighRes: true,
+    showFileBadges: false,
   });
 
   const rawBlob = await new Promise<Blob | null>((res) => offCanvas.toBlob(res, 'image/png'));

@@ -1,7 +1,8 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import type { LayoutItem, LoadedDesignFile } from '../types/layout';
+import type { LoadedDesignFile, PlacedLayoutItem } from '../types/layout';
 import { parseJpegDpi, parsePngPhys } from './binaryMetadata';
+import { getFileAccentColor, getFileBadgeLetter } from './layoutEngine';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -148,27 +149,25 @@ export function createCheckerboardPattern(
 
 export function renderItemsToContext(params: {
   ctx: CanvasRenderingContext2D;
-  sourceCanvas: HTMLCanvasElement | null;
-  items: LayoutItem[];
-  activeW: number;
-  activeH: number;
+  sourcesByFileId: Map<string, HTMLCanvasElement>;
+  items: PlacedLayoutItem[];
   originX: number;
   originY: number;
   pxPerCm: number;
   cropMarks: boolean;
   isHighRes: boolean;
+  showFileBadges?: boolean;
 }) {
   const {
     ctx,
-    sourceCanvas,
+    sourcesByFileId,
     items,
-    activeW,
-    activeH,
     originX,
     originY,
     pxPerCm,
     cropMarks,
     isHighRes,
+    showFileBadges = false,
   } = params;
 
   ctx.imageSmoothingEnabled = true;
@@ -176,6 +175,7 @@ export function renderItemsToContext(params: {
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
+    const sourceCanvas = sourcesByFileId.get(item.fileId) ?? null;
     const x = originX + item.x * pxPerCm;
     const y = originY + item.y * pxPerCm;
     const w = item.w * pxPerCm;
@@ -194,22 +194,35 @@ export function renderItemsToContext(params: {
     }
 
     if (!isHighRes) {
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
-      ctx.lineWidth = 0.8;
+      const accent = getFileAccentColor(item.fileIndex);
+      ctx.strokeStyle = showFileBadges ? accent : 'rgba(15, 23, 42, 0.22)';
+      ctx.lineWidth = showFileBadges ? 1.1 : 0.8;
       ctx.strokeRect(x, y, w, h);
 
-      if (w > 48 && h > 22) {
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-        ctx.fillRect(x + 3, y + 3, Math.min(w - 6, 76), 15);
+      if (w >= 34 && h >= 18) {
+        const letter = getFileBadgeLetter(item.fileIndex);
+        const angle = item.rotated ? '90°' : '0°';
+        const isCompact = w < 88;
+        const label = showFileBadges
+          ? isCompact
+            ? `${letter} · ${angle}`
+            : `${letter} · ${item.activeW.toFixed(1)}×${item.activeH.toFixed(1)} ${angle}`
+          : isCompact
+            ? angle
+            : `${item.activeW.toFixed(1)}×${item.activeH.toFixed(1)} ${angle}`;
+        ctx.font = '600 8px "JetBrains Mono", monospace';
+        const textW = ctx.measureText(label).width;
+        const badgeW = Math.min(w - 4, textW + 7);
+        const badgeH = 13;
+        ctx.save();
+        ctx.globalAlpha = 0.88;
+        ctx.fillStyle = showFileBadges ? accent : '#0f172a';
+        ctx.fillRect(x + 2, y + 2, badgeW, badgeH);
+        ctx.restore();
         ctx.fillStyle = '#ffffff';
-        ctx.font = '600 8.5px "JetBrains Mono", monospace';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(
-          `${activeW.toFixed(1)}×${activeH.toFixed(1)} ${item.rotated ? '90°' : '0°'}`,
-          x + 6,
-          y + 10.5
-        );
+        ctx.fillText(label, x + 5.5, y + 2 + badgeH / 2, Math.max(8, badgeW - 6));
       }
     }
 

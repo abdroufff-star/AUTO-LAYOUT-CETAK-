@@ -1,29 +1,31 @@
 import { useEffect, useRef } from 'react';
 import {
   AlertOctagon,
+  AlertTriangle,
   Grid2X2,
+  Maximize2,
   Scissors,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type {
-  LayoutItem,
-  LoadedDesignFile,
-  SizeMode,
-} from '../types/layout';
+import type { PlacedLayoutItem } from '../types/layout';
 import { createCheckerboardPattern, renderItemsToContext } from '../utils/fileProcessor';
 
 interface PreviewWorkspaceProps {
   visible: boolean;
   isDark: boolean;
-  file: LoadedDesignFile | null;
-  items: LayoutItem[];
+  fileCount: number;
+  sourcesByFileId: Map<string, HTMLCanvasElement>;
+  items: PlacedLayoutItem[];
   mediaW: number;
   mediaH: number;
   margin: number;
-  activeW: number;
-  activeH: number;
-  sizeMode: SizeMode;
+  activeFileSummary: {
+    title: string;
+    subtitle: string;
+  };
+  unplacedCount: number;
+  totalRequested: number;
   pngTransparent: boolean;
   cropMarks: boolean;
   zoom: number;
@@ -34,6 +36,7 @@ interface PreviewWorkspaceProps {
     outPxW: number;
     outPxH: number;
   };
+  onFitToOneSheet: () => void;
   onToggleTransparent: () => void;
   onToggleCropMarks: () => void;
   onZoomIn: () => void;
@@ -44,18 +47,20 @@ interface PreviewWorkspaceProps {
 export function PreviewWorkspace({
   visible,
   isDark,
-  file,
+  fileCount,
+  sourcesByFileId,
   items,
   mediaW,
   mediaH,
   margin,
-  activeW,
-  activeH,
-  sizeMode,
+  activeFileSummary,
+  unplacedCount,
+  totalRequested,
   pngTransparent,
   cropMarks,
   zoom,
   stats,
+  onFitToOneSheet,
   onToggleTransparent,
   onToggleCropMarks,
   onZoomIn,
@@ -147,7 +152,7 @@ export function PreviewWorkspace({
         ctx.restore();
       }
 
-      if (!file) {
+      if (fileCount === 0) {
         ctx.fillStyle = '#475569';
         ctx.font = '600 13px "Plus Jakarta Sans", sans-serif';
         ctx.textAlign = 'center';
@@ -156,7 +161,7 @@ export function PreviewWorkspace({
         ctx.fillStyle = '#64748b';
         ctx.font = '400 11px "Plus Jakarta Sans", sans-serif';
         ctx.fillText(
-          'Unggah file PDF, PNG, atau JPG untuk melihat tata letak',
+          'Unggah satu atau banyak file PDF, PNG, atau JPG ke lembar ini',
           padLeft + paperW / 2,
           padTop + paperH / 2 + 12
         );
@@ -165,15 +170,14 @@ export function PreviewWorkspace({
 
       renderItemsToContext({
         ctx,
-        sourceCanvas: file.previewCanvasSrc,
+        sourcesByFileId,
         items,
-        activeW,
-        activeH,
         originX: padLeft,
         originY: padTop,
         pxPerCm: scale,
         cropMarks,
         isHighRes: false,
+        showFileBadges: fileCount > 1,
       });
     };
 
@@ -190,19 +194,19 @@ export function PreviewWorkspace({
   }, [
     visible,
     isDark,
-    file,
+    fileCount,
+    sourcesByFileId,
     items,
     mediaW,
     mediaH,
     margin,
-    activeW,
-    activeH,
     pngTransparent,
     cropMarks,
     zoom,
   ]);
 
-  const isOversize = Boolean(file) && stats.count === 0;
+  const isOversize = fileCount > 0 && stats.count === 0;
+  const hasPartialOverflow = fileCount > 0 && stats.count > 0 && unplacedCount > 0;
 
   return (
     <section
@@ -253,16 +257,14 @@ export function PreviewWorkspace({
           </div>
 
           <div className="hidden xl:block px-3.5 py-2.5">
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Ukuran File Aktif</p>
-            <p className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1">
-              {file ? `${activeW.toFixed(2)} × ${activeH.toFixed(2)} cm` : '—'}
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              {fileCount > 1 ? 'File di Lembar' : 'Ukuran File Aktif'}
+            </p>
+            <p className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1 truncate">
+              {activeFileSummary.title}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-              {file
-                ? sizeMode === 'original'
-                  ? 'Mode: Ukuran Asli (1:1)'
-                  : 'Mode: Ukuran Custom'
-                : 'Belum ada file'}
+              {activeFileSummary.subtitle}
             </p>
           </div>
         </div>
@@ -270,13 +272,51 @@ export function PreviewWorkspace({
         {isOversize && (
           <div
             role="alert"
-            className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 flex items-start gap-2"
+            className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 flex flex-wrap items-center justify-between gap-2"
           >
-            <AlertOctagon className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
-            <p className="text-xs text-rose-800 dark:text-rose-200 leading-snug">
-              <strong>Ukuran file melebihi media.</strong> Perbesar media, kurangi margin, atau ubah
-              ke <strong>Ukuran Custom</strong>.
-            </p>
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <AlertOctagon className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <p className="text-xs text-rose-800 dark:text-rose-200 leading-snug">
+                <strong>Ukuran file melebihi media.</strong> Perbesar media, kurangi margin, atau
+                sesuaikan ukuran file.
+              </p>
+            </div>
+            {totalRequested > 0 && (
+              <button
+                type="button"
+                data-testid="fit-one-sheet-btn"
+                onClick={onFitToOneSheet}
+                className="min-h-[34px] px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                Sesuaikan ke 1 Lembar
+              </button>
+            )}
+          </div>
+        )}
+
+        {hasPartialOverflow && (
+          <div
+            role="alert"
+            data-testid="overflow-alert"
+            className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/45 border border-amber-200 dark:border-amber-800/70 flex flex-wrap items-center justify-between gap-2"
+          >
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <p className="text-xs text-amber-900 dark:text-amber-200 leading-snug">
+                <strong>{unplacedCount} dari {totalRequested} pcs</strong> belum muat di 1 lembar
+                media. Klik sesuaikan agar semua file muat proporsional dalam 1 lembar.
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="fit-one-sheet-btn"
+              onClick={onFitToOneSheet}
+              className="min-h-[34px] px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+              Sesuaikan Skala ke 1 Lembar
+            </button>
           </div>
         )}
       </div>

@@ -8,9 +8,12 @@ import { PreviewWorkspace } from './components/PreviewWorkspace';
 import { SettingsPanel } from './components/SettingsPanel';
 import {
   MEDIA_PRESETS,
+  type DesignFileEntry,
   type LayoutMode,
   type LoadedDesignFile,
   type MobileTab,
+  type MultiFilePackSpec,
+  type QtyMode,
   type SavedMediaPreset,
   type SizeMode,
   type ToastMessage,
@@ -19,9 +22,10 @@ import { exportPDFLossless, exportPNG300Dpi } from './utils/exporters';
 import { loadDesignFile } from './utils/fileProcessor';
 import {
   calculateEffectiveDpi,
-  calculateLayout,
+  calculateMultiFileLayout,
   calculatePrintCost,
-  computeLayoutStats,
+  computeMultiLayoutStats,
+  findFitToOneSheetScale,
   generateSmartFilename,
 } from './utils/layoutEngine';
 import {
@@ -34,6 +38,18 @@ import {
   persistTheme,
   upsertSavedMediaPreset,
 } from './utils/mediaPresets';
+
+function getEntryActiveSize(entry: DesignFileEntry): { w: number; h: number } {
+  if (entry.sizeMode === 'custom') {
+    const cw = parseFloat(entry.customWInput);
+    const ch = parseFloat(entry.customHInput);
+    return {
+      w: !Number.isNaN(cw) && cw >= 0.5 ? cw : entry.file.origW,
+      h: !Number.isNaN(ch) && ch >= 0.5 ? ch : entry.file.origH,
+    };
+  }
+  return { w: entry.file.origW, h: entry.file.origH };
+}
 
 export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(loadInitialTheme);
@@ -55,13 +71,9 @@ export default function App() {
   const [autoCenter, setAutoCenter] = useState<boolean>(true);
   const [pngTransparent, setPngTransparent] = useState<boolean>(true);
 
-  // Loaded design file & sizing
-  const [file, setFile] = useState<LoadedDesignFile | null>(null);
-  const [assumedDpi, setAssumedDpi] = useState<number>(300);
-  const [sizeMode, setSizeMode] = useState<SizeMode>('original');
-  const [customWInput, setCustomWInput] = useState<string>('10');
-  const [customHInput, setCustomHInput] = useState<string>('7');
-  const [lockRatio, setLockRatio] = useState<boolean>(true);
+  // Multi-file design queue & selected file for size inspection/editing
+  const [entries, setEntries] = useState<DesignFileEntry[]>([]);
+  const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
 
   // Print cost estimator state
   const [sheetCountInput, setSheetCountInput] = useState<string>('1');
@@ -75,6 +87,7 @@ export default function App() {
   const [loading, setLoading] = useState<{ title: string; desc: string } | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const blobUrlsRef = useRef<Set<string>>(new Set());
 
   const showToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
     setToast({ id: Date.now(), message, type });
@@ -83,7 +96,7 @@ export default function App() {
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
-    }, 3400);
+    }, 3600);
   }, []);
 
   useEffect(() => {
@@ -92,20 +105,13 @@ export default function App() {
   }, [isDark, theme]);
 
   useEffect(() => {
+    const urls = blobUrlsRef.current;
     return () => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
     };
   }, []);
-
-  // Revoke previous object URLs on replacement or unmount
-  const prevThumbUrlRef = useRef<string | null>(null);
-  useEffect(() => {
-    const prev = prevThumbUrlRef.current;
-    if (prev && prev.startsWith('blob:') && prev !== file?.thumbUrl) {
-      URL.revokeObjectURL(prev);
-    }
-    prevThumbUrlRef.current = file?.thumbUrl ?? null;
-  }, [file]);
 
   const mediaW = useMemo(() => {
     const v = parseFloat(mediaWInput);
@@ -127,56 +133,119 @@ export default function App() {
     return !Number.isNaN(v) && v >= 0 ? v : 0;
   }, [gapInput]);
 
-  const activeSize = useMemo(() => {
-    if (!file) return { w: 0, h: 0 };
-    if (sizeMode === 'custom') {
-      const cw = parseFloat(customWInput);
-      const ch = parseFloat(customHInput);
-      return {
-        w: !Number.isNaN(cw) && cw >= 0.5 ? cw : file.origW,
-        h: !Number.isNaN(ch) && ch >= 0.5 ? ch : file.origH,
-      };
+  const activeDimensionsByFile = useMemo(() => {
+    const map: Record<string, { w: number; h: number }> = {};
+    for (const entry of entries) {
+      map[entry.id] = getEntryActiveSize(entry);
     }
-    return { w: file.origW, h: file.origH };
-  }, [file, sizeMode, customWInput, customHInput]);
+    return map;
+  }, [entries]);
 
-  const layoutItems = useMemo(() => {
-    if (!file) return [];
-    return calculateLayout({
-      mediaW,
-      mediaH,
-      margin,
-      gap,
-      itemW: activeSize.w,
-      itemH: activeSize.h,
-      mode: layoutMode,
-      autoCenter,
-    });
-  }, [file, mediaW, mediaH, margin, gap, activeSize.w, activeSize.h, layoutMode, autoCenter]);
+  const packSpecs: MultiFilePackSpec[] = useMemo(
+    () =>
+      entries.map((entry) => {
+        const dims = activeDimensionsByFile[entry.id] ?? {
+          w: entry.file.origW,
+          h: entry.file.origH,
+        };
+        return {
+          id: entry.id,
+          w: dims.w,
+          h: dims.h,
+          qtyMode: entry.qtyMode,
+          qty: entry.qty,
+        };
+      }),
+    [entries, activeDimensionsByFile]
+  );
+
+  const multiLayout = useMemo(
+    () =>
+      calculateMultiFileLayout({
+        mediaW,
+        mediaH,
+        margin,
+        gap,
+        files: packSpecs,
+        mode: layoutMode,
+        autoCenter,
+      }),
+    [mediaW, mediaH, margin, gap, packSpecs, layoutMode, autoCenter]
+  );
+
+  const layoutItems = multiLayout.items;
 
   const stats = useMemo(
     () =>
-      computeLayoutStats({
+      computeMultiLayoutStats({
         items: layoutItems,
-        hasFile: Boolean(file),
+        fileCount: entries.length,
         mediaW,
         mediaH,
-        activeW: activeSize.w,
-        activeH: activeSize.h,
       }),
-    [layoutItems, file, mediaW, mediaH, activeSize.w, activeSize.h]
+    [layoutItems, entries.length, mediaW, mediaH]
   );
 
-  const effectiveDpi = useMemo(() => {
-    if (!file) return null;
+  const selectedEntry = useMemo(
+    () => entries.find((e) => e.id === selectedEntryId) ?? entries[0] ?? null,
+    [entries, selectedEntryId]
+  );
+
+  const selectedEffectiveDpi = useMemo(() => {
+    if (!selectedEntry) return null;
+    const dims = activeDimensionsByFile[selectedEntry.id] ?? {
+      w: selectedEntry.file.origW,
+      h: selectedEntry.file.origH,
+    };
     return calculateEffectiveDpi({
-      fileType: file.fileType,
-      pixelW: file.pixelW,
-      pixelH: file.pixelH,
-      activeW: activeSize.w,
-      activeH: activeSize.h,
+      fileType: selectedEntry.file.fileType,
+      pixelW: selectedEntry.file.pixelW,
+      pixelH: selectedEntry.file.pixelH,
+      activeW: dims.w,
+      activeH: dims.h,
     });
-  }, [file, activeSize.w, activeSize.h]);
+  }, [selectedEntry, activeDimensionsByFile]);
+
+  const sourcesByFileId = useMemo(() => {
+    const map = new Map<string, HTMLCanvasElement>();
+    for (const entry of entries) {
+      map.set(entry.id, entry.file.previewCanvasSrc);
+    }
+    return map;
+  }, [entries]);
+
+  const filesById = useMemo(() => {
+    const map = new Map<string, LoadedDesignFile>();
+    for (const entry of entries) {
+      map.set(entry.id, entry.file);
+    }
+    return map;
+  }, [entries]);
+
+  const activeFileSummary = useMemo(() => {
+    if (entries.length === 0) {
+      return { title: '—', subtitle: 'Belum ada file' };
+    }
+    if (entries.length === 1) {
+      const only = entries[0];
+      const dims = activeDimensionsByFile[only.id] ?? {
+        w: only.file.origW,
+        h: only.file.origH,
+      };
+      return {
+        title: `${dims.w.toFixed(2)} × ${dims.h.toFixed(2)} cm`,
+        subtitle: only.sizeMode === 'original' ? 'Mode: Ukuran Asli (1:1)' : 'Mode: Ukuran Custom',
+      };
+    }
+    const exactRequested = multiLayout.totalRequested;
+    return {
+      title: `${entries.length} File Campuran`,
+      subtitle:
+        exactRequested > 0
+          ? `Target ${exactRequested} pcs · ${multiLayout.totalPlaced} pcs masuk`
+          : `${multiLayout.totalPlaced} pcs di 1 lembar`,
+    };
+  }, [entries, activeDimensionsByFile, multiLayout.totalRequested, multiLayout.totalPlaced]);
 
   const costEstimate = useMemo(() => {
     const parsedSheets = parseInt(sheetCountInput, 10);
@@ -201,7 +270,8 @@ export default function App() {
     if (!userEditedFilename) {
       setOutputFileName(
         generateSmartFilename({
-          baseName: file?.baseName ?? '',
+          baseName: entries[0]?.file.baseName ?? '',
+          fileCount: entries.length,
           mediaPresetLabel,
           mediaW,
           mediaH,
@@ -209,91 +279,240 @@ export default function App() {
         })
       );
     }
-  }, [userEditedFilename, file?.baseName, mediaPresetLabel, mediaW, mediaH, layoutItems.length]);
+  }, [userEditedFilename, entries, mediaPresetLabel, mediaW, mediaH, layoutItems.length]);
 
-  const canExport = Boolean(file) && layoutItems.length > 0;
+  const canExport = entries.length > 0 && layoutItems.length > 0;
 
-  const handleFileSelected = useCallback(
-    async (selected: File) => {
+  const handleFilesSelected = useCallback(
+    async (selectedFiles: File[]) => {
+      if (selectedFiles.length === 0) return;
       setLoading({
-        title: 'Membaca File Asli...',
+        title:
+          selectedFiles.length > 1
+            ? `Membaca ${selectedFiles.length} File Desain...`
+            : 'Membaca File Asli...',
         desc: 'Mendeteksi dimensi fisik & metadata DPI',
       });
+
+      const loadedEntries: DesignFileEntry[] = [];
+      let failedCount = 0;
+
       try {
-        const loaded = await loadDesignFile(selected, assumedDpi);
-        setFile(loaded);
-        setCustomWInput(String(Number(loaded.origW.toFixed(2))));
-        setCustomHInput(String(Number(loaded.origH.toFixed(2))));
+        for (const rawFile of selectedFiles) {
+          try {
+            const loaded = await loadDesignFile(rawFile, 300);
+            if (loaded.thumbUrl.startsWith('blob:')) {
+              blobUrlsRef.current.add(loaded.thumbUrl);
+            }
+            const id = `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+            loadedEntries.push({
+              id,
+              file: loaded,
+              assumedDpi: 300,
+              sizeMode: 'original',
+              customWInput: String(Number(loaded.origW.toFixed(2))),
+              customHInput: String(Number(loaded.origH.toFixed(2))),
+              lockRatio: true,
+              qtyMode: 'exact',
+              qty: 10,
+            });
+          } catch {
+            failedCount++;
+          }
+        }
+
+        if (loadedEntries.length === 0) {
+          showToast('Gagal membaca file. Gunakan format PDF, PNG, atau JPG/JPEG yang valid.', 'error');
+          return;
+        }
+
+        setEntries((prev) => {
+          const isSingleFirstFile = prev.length === 0 && loadedEntries.length === 1;
+          if (isSingleFirstFile) {
+            return [{ ...loadedEntries[0], qtyMode: 'fill', qty: 10 }];
+          }
+
+          // When combining multiple files in 1 sheet, switch a lone auto-fill file to 10 pcs exact
+          const normalizedPrev: DesignFileEntry[] =
+            prev.length === 1 && prev[0].qtyMode === 'fill'
+              ? [{ ...prev[0], qtyMode: 'exact', qty: 10 }]
+              : prev;
+
+          return [...normalizedPrev, ...loadedEntries];
+        });
+
+        setSelectedEntryId(loadedEntries[0].id);
         setUserEditedFilename(false);
-        showToast(
-          `${loaded.fileType === 'pdf' ? 'PDF' : 'Gambar'} dimuat (${loaded.origW.toFixed(2)} × ${loaded.origH.toFixed(2)} cm)`
-        );
-      } catch (err) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : 'Gagal membaca file. Pastikan file valid.';
-        showToast(msg, 'error');
+
+        if (loadedEntries.length === 1 && failedCount === 0) {
+          const f = loadedEntries[0].file;
+          showToast(
+            `${f.fileType === 'pdf' ? 'PDF' : 'Gambar'} dimuat (${f.origW.toFixed(2)} × ${f.origH.toFixed(2)} cm)`
+          );
+        } else if (failedCount > 0) {
+          showToast(
+            `${loadedEntries.length} file dimuat ke lembar (${failedCount} file dilewati karena format tidak valid).`,
+            'error'
+          );
+        } else {
+          showToast(`${loadedEntries.length} file ditambahkan ke 1 lembar cetak (masing-masing 10 pcs).`);
+        }
       } finally {
         setLoading(null);
       }
     },
-    [assumedDpi, showToast]
+    [showToast]
   );
 
-  const handleRemoveFile = useCallback(() => {
-    setFile(null);
+  const handleRemoveEntry = useCallback((id: string) => {
+    setEntries((prev) => {
+      const target = prev.find((e) => e.id === id);
+      if (target && target.file.thumbUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(target.file.thumbUrl);
+        blobUrlsRef.current.delete(target.file.thumbUrl);
+      }
+      const next = prev.filter((e) => e.id !== id);
+      setSelectedEntryId((curr) => (curr === id ? (next[0]?.id ?? null) : curr));
+      return next;
+    });
     setUserEditedFilename(false);
   }, []);
 
-  const handleAssumedDpiChange = useCallback(
-    (dpi: number) => {
-      setAssumedDpi(dpi);
-      if (!file || !file.missingDpi) return;
-      const newW = (file.pixelW / dpi) * 2.54;
-      const newH = (file.pixelH / dpi) * 2.54;
-      setFile({
-        ...file,
-        origW: newW,
-        origH: newH,
-        metaSource: `Asumsi ${dpi} DPI (Tanpa metadata DPI)`,
-      });
-      setCustomWInput(String(Number(newW.toFixed(2))));
-      setCustomHInput(String(Number(newH.toFixed(2))));
-    },
-    [file]
-  );
-
-  const handleCustomWChange = useCallback(
-    (val: string) => {
-      setCustomWInput(val);
-      const parsed = parseFloat(val);
-      if (!Number.isNaN(parsed) && parsed >= 0.5 && lockRatio && file && file.origW > 0) {
-        const proportionalH = Number((parsed * (file.origH / file.origW)).toFixed(2));
-        setCustomHInput(String(proportionalH));
+  const handleClearAllEntries = useCallback(() => {
+    setEntries((prev) => {
+      for (const e of prev) {
+        if (e.file.thumbUrl.startsWith('blob:')) {
+          URL.revokeObjectURL(e.file.thumbUrl);
+          blobUrlsRef.current.delete(e.file.thumbUrl);
+        }
       }
+      return [];
+    });
+    setSelectedEntryId(null);
+    setUserEditedFilename(false);
+    showToast('Semua file desain dihapus dari lembar.');
+  }, [showToast]);
+
+  const handleEntryQtyChange = useCallback((id: string, qty: number) => {
+    setEntries((prev) =>
+      prev.map((e) => (e.id === id ? { ...e, qty: Math.max(1, Math.min(400, qty)) } : e))
+    );
+  }, []);
+
+  const handleEntryQtyModeChange = useCallback((id: string, mode: QtyMode) => {
+    setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, qtyMode: mode } : e)));
+  }, []);
+
+  const handleAssumedDpiChange = useCallback((id: string, dpi: number) => {
+    setEntries((prev) =>
+      prev.map((entry) => {
+        if (entry.id !== id || !entry.file.missingDpi) return entry;
+        const newW = (entry.file.pixelW / dpi) * 2.54;
+        const newH = (entry.file.pixelH / dpi) * 2.54;
+        return {
+          ...entry,
+          assumedDpi: dpi,
+          file: {
+            ...entry.file,
+            origW: newW,
+            origH: newH,
+            metaSource: `Asumsi ${dpi} DPI (Tanpa metadata DPI)`,
+          },
+          customWInput: String(Number(newW.toFixed(2))),
+          customHInput: String(Number(newH.toFixed(2))),
+        };
+      })
+    );
+  }, []);
+
+  const handleSizeModeChange = useCallback((id: string, mode: SizeMode) => {
+    setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, sizeMode: mode } : e)));
+  }, []);
+
+  const handleCustomWChange = useCallback((id: string, val: string) => {
+    setEntries((prev) =>
+      prev.map((e) => {
+        if (e.id !== id) return e;
+        const parsed = parseFloat(val);
+        let nextH = e.customHInput;
+        if (!Number.isNaN(parsed) && parsed >= 0.5 && e.lockRatio && e.file.origW > 0) {
+          nextH = String(Number((parsed * (e.file.origH / e.file.origW)).toFixed(2)));
+        }
+        return { ...e, customWInput: val, customHInput: nextH };
+      })
+    );
+  }, []);
+
+  const handleCustomHChange = useCallback((id: string, val: string) => {
+    setEntries((prev) =>
+      prev.map((e) => {
+        if (e.id !== id) return e;
+        const parsed = parseFloat(val);
+        let nextW = e.customWInput;
+        if (!Number.isNaN(parsed) && parsed >= 0.5 && e.lockRatio && e.file.origH > 0) {
+          nextW = String(Number((parsed * (e.file.origW / e.file.origH)).toFixed(2)));
+        }
+        return { ...e, customHInput: val, customWInput: nextW };
+      })
+    );
+  }, []);
+
+  const handleToggleLockRatio = useCallback((id: string) => {
+    setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, lockRatio: !e.lockRatio } : e)));
+  }, []);
+
+  const handleResetOriginalSize = useCallback(
+    (id: string) => {
+      setEntries((prev) =>
+        prev.map((e) =>
+          e.id === id
+            ? {
+                ...e,
+                customWInput: String(Number(e.file.origW.toFixed(2))),
+                customHInput: String(Number(e.file.origH.toFixed(2))),
+              }
+            : e
+        )
+      );
+      showToast('Ukuran file dikembalikan ke ukuran asli.');
     },
-    [lockRatio, file]
+    [showToast]
   );
 
-  const handleCustomHChange = useCallback(
-    (val: string) => {
-      setCustomHInput(val);
-      const parsed = parseFloat(val);
-      if (!Number.isNaN(parsed) && parsed >= 0.5 && lockRatio && file && file.origH > 0) {
-        const proportionalW = Number((parsed * (file.origW / file.origH)).toFixed(2));
-        setCustomWInput(String(proportionalW));
-      }
-    },
-    [lockRatio, file]
-  );
+  const handleFitToOneSheet = useCallback(() => {
+    const scale = findFitToOneSheetScale({
+      mediaW,
+      mediaH,
+      margin,
+      gap,
+      files: packSpecs,
+      mode: layoutMode,
+    });
+    if (scale === null) {
+      showToast('Jumlah item terlalu banyak untuk muat di 1 lembar media ini.', 'error');
+      return;
+    }
+    if (scale >= 1) {
+      showToast('Semua file sudah muat dalam 1 lembar.');
+      return;
+    }
 
-  const handleResetOriginalSize = useCallback(() => {
-    if (!file) return;
-    setCustomWInput(String(Number(file.origW.toFixed(2))));
-    setCustomHInput(String(Number(file.origH.toFixed(2))));
-    showToast('Ukuran dikembalikan ke ukuran asli.');
-  }, [file, showToast]);
+    setEntries((prev) =>
+      prev.map((entry) => {
+        if (entry.qtyMode !== 'exact') return entry;
+        const cur = getEntryActiveSize(entry);
+        const scaledW = Math.max(0.5, Math.floor(cur.w * scale * 100) / 100);
+        const scaledH = Math.max(0.5, Math.floor(cur.h * scale * 100) / 100);
+        return {
+          ...entry,
+          sizeMode: 'custom',
+          customWInput: String(scaledW),
+          customHInput: String(scaledH),
+        };
+      })
+    );
+    showToast(`Skala file disesuaikan (${Math.round(scale * 100)}%) agar semua muat dalam 1 lembar.`);
+  }, [mediaW, mediaH, margin, gap, packSpecs, layoutMode, showToast]);
 
   const handleMediaPresetChange = useCallback(
     (presetVal: string) => {
@@ -403,29 +622,31 @@ export default function App() {
     setUserEditedFilename(false);
     setOutputFileName(
       generateSmartFilename({
-        baseName: file?.baseName ?? '',
+        baseName: entries[0]?.file.baseName ?? '',
+        fileCount: entries.length,
         mediaPresetLabel,
         mediaW,
         mediaH,
         pcs: layoutItems.length,
       })
     );
-  }, [file?.baseName, mediaPresetLabel, mediaW, mediaH, layoutItems.length]);
+  }, [entries, mediaPresetLabel, mediaW, mediaH, layoutItems.length]);
 
   const handleExportPDF = useCallback(async () => {
-    if (!file || layoutItems.length === 0) return;
+    if (entries.length === 0 || layoutItems.length === 0) return;
     setLoading({
       title: 'Menyusun PDF 1:1 Lossless...',
-      desc: `Menyematkan data ${file.fileType.toUpperCase()} asli tanpa rasterisasi`,
+      desc:
+        entries.length > 1
+          ? `Menyematkan ${entries.length} file asli ke dalam 1 lembar PDF tanpa rasterisasi`
+          : `Menyematkan data ${entries[0].file.fileType.toUpperCase()} asli tanpa rasterisasi`,
     });
     try {
       const savedName = await exportPDFLossless({
-        file,
+        filesById,
         items: layoutItems,
         mediaW,
         mediaH,
-        activeW: activeSize.w,
-        activeH: activeSize.h,
         cropMarks,
         rawOutputName: outputFileName,
       });
@@ -435,19 +656,10 @@ export default function App() {
     } finally {
       setLoading(null);
     }
-  }, [
-    file,
-    layoutItems,
-    mediaW,
-    mediaH,
-    activeSize,
-    cropMarks,
-    outputFileName,
-    showToast,
-  ]);
+  }, [entries, filesById, layoutItems, mediaW, mediaH, cropMarks, outputFileName, showToast]);
 
   const handleExportPNG = useCallback(async () => {
-    if (!file || layoutItems.length === 0) return;
+    if (entries.length === 0 || layoutItems.length === 0) return;
     const bgModeText = pngTransparent ? 'Transparan (Alpha)' : 'Putih Solid';
     setLoading({
       title: `Merender PNG 300 DPI (${bgModeText})...`,
@@ -455,12 +667,10 @@ export default function App() {
     });
     try {
       const savedName = await exportPNG300Dpi({
-        file,
+        filesById,
         items: layoutItems,
         mediaW,
         mediaH,
-        activeW: activeSize.w,
-        activeH: activeSize.h,
         cropMarks,
         pngTransparent,
         rawOutputName: outputFileName,
@@ -475,11 +685,11 @@ export default function App() {
       setLoading(null);
     }
   }, [
-    file,
+    entries.length,
+    filesById,
     layoutItems,
     mediaW,
     mediaH,
-    activeSize,
     cropMarks,
     pngTransparent,
     outputFileName,
@@ -520,13 +730,11 @@ export default function App() {
           <div className="p-4 sm:p-5 space-y-6 pb-8">
             <div className={mobileTab === 'settings' ? 'block space-y-6' : 'hidden lg:block lg:space-y-6'}>
               <SettingsPanel
-                file={file}
-                assumedDpi={assumedDpi}
-                sizeMode={sizeMode}
-                customW={customWInput}
-                customH={customHInput}
-                lockRatio={lockRatio}
-                effectiveDpi={effectiveDpi}
+                entries={entries}
+                selectedEntryId={selectedEntry?.id ?? null}
+                placedByFile={multiLayout.placedByFile}
+                activeDimensionsByFile={activeDimensionsByFile}
+                selectedEffectiveDpi={selectedEffectiveDpi}
                 mediaPreset={mediaPreset}
                 savedPresets={savedPresets}
                 mediaW={mediaWInput}
@@ -536,13 +744,17 @@ export default function App() {
                 layoutMode={layoutMode}
                 cropMarks={cropMarks}
                 autoCenter={autoCenter}
-                onFileSelected={handleFileSelected}
-                onRemoveFile={handleRemoveFile}
+                onFilesSelected={handleFilesSelected}
+                onSelectEntry={setSelectedEntryId}
+                onRemoveEntry={handleRemoveEntry}
+                onClearAllEntries={handleClearAllEntries}
+                onEntryQtyChange={handleEntryQtyChange}
+                onEntryQtyModeChange={handleEntryQtyModeChange}
                 onAssumedDpiChange={handleAssumedDpiChange}
-                onSizeModeChange={setSizeMode}
+                onSizeModeChange={handleSizeModeChange}
                 onCustomWChange={handleCustomWChange}
                 onCustomHChange={handleCustomHChange}
-                onToggleLockRatio={() => setLockRatio((prev) => !prev)}
+                onToggleLockRatio={handleToggleLockRatio}
                 onResetOriginalSize={handleResetOriginalSize}
                 onMediaPresetChange={handleMediaPresetChange}
                 onSaveMediaPreset={handleSaveMediaPreset}
@@ -593,18 +805,20 @@ export default function App() {
         <PreviewWorkspace
           visible={mobileTab === 'preview'}
           isDark={isDark}
-          file={file}
+          fileCount={entries.length}
+          sourcesByFileId={sourcesByFileId}
           items={layoutItems}
           mediaW={mediaW}
           mediaH={mediaH}
           margin={margin}
-          activeW={activeSize.w}
-          activeH={activeSize.h}
-          sizeMode={sizeMode}
+          activeFileSummary={activeFileSummary}
+          unplacedCount={multiLayout.unplacedCount}
+          totalRequested={multiLayout.totalRequested}
           pngTransparent={pngTransparent}
           cropMarks={cropMarks}
           zoom={zoom}
           stats={stats}
+          onFitToOneSheet={handleFitToOneSheet}
           onToggleTransparent={() => setPngTransparent((prev) => !prev)}
           onToggleCropMarks={() => setCropMarks((prev) => !prev)}
           onZoomIn={handleZoomIn}

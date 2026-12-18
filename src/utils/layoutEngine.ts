@@ -1,4 +1,12 @@
-import type { EffectiveDpiStatus, FileType, LayoutItem, LayoutMode } from '../types/layout';
+import type {
+  EffectiveDpiStatus,
+  FileType,
+  LayoutItem,
+  LayoutMode,
+  MultiFilePackSpec,
+  MultiLayoutResult,
+  PlacedLayoutItem,
+} from '../types/layout';
 
 const EPS = 1e-6;
 
@@ -154,13 +162,17 @@ export function sanitizeFilename(name: string): string {
 
 export function generateSmartFilename(params: {
   baseName: string;
+  fileCount?: number;
   mediaPresetLabel: string;
   mediaW: number;
   mediaH: number;
   pcs: number;
 }): string {
-  const { baseName, mediaPresetLabel, mediaW, mediaH, pcs } = params;
+  const { baseName, fileCount = 1, mediaPresetLabel, mediaW, mediaH, pcs } = params;
   const mediaTag = mediaPresetLabel || `${mediaW}x${mediaH}cm`;
+  if (fileCount > 1) {
+    return `ARUNIKA_Campur${fileCount}File_${mediaTag}_${pcs}pcs`;
+  }
   if (!baseName) {
     return `ARUNIKA_${mediaTag}_${pcs}pcs`;
   }
@@ -279,5 +291,538 @@ export function formatRupiah(amount: number): string {
     .toString()
     .replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   return `${sign}Rp ${digits}`;
+}
+
+export const FILE_BADGE_COLORS = [
+  '#1d4ed8', // blue
+  '#0f766e', // teal
+  '#7c3aed', // violet
+  '#b45309', // amber
+  '#be123c', // rose
+  '#0369a1', // sky
+  '#15803d', // green
+  '#4338ca', // indigo
+];
+
+export function getFileBadgeLetter(index: number): string {
+  let n = index;
+  let label = '';
+  do {
+    label = String.fromCharCode(65 + (n % 26)) + label;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return label;
+}
+
+export function getFileAccentColor(index: number): string {
+  return FILE_BADGE_COLORS[index % FILE_BADGE_COLORS.length];
+}
+
+interface FreeRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface PackUnit {
+  fileId: string;
+  fileIndex: number;
+  w: number;
+  h: number;
+}
+
+type PlacementRule = 'bssf' | 'bl';
+
+function findBestPlacement(
+  freeRects: FreeRect[],
+  unit: PackUnit,
+  gap: number,
+  mode: LayoutMode,
+  rule: PlacementRule
+): { x: number; y: number; w: number; h: number; pw: number; ph: number; rotated: boolean } | null {
+  const orientations: Array<{ w: number; h: number; rotated: boolean }> = [];
+  if (mode === 'auto' || mode === 'normal') {
+    orientations.push({ w: unit.w, h: unit.h, rotated: false });
+  }
+  if ((mode === 'auto' && Math.abs(unit.w - unit.h) > EPS) || mode === 'rotated') {
+    orientations.push({ w: unit.h, h: unit.w, rotated: true });
+  }
+
+  let bestScore1 = Number.POSITIVE_INFINITY;
+  let bestScore2 = Number.POSITIVE_INFINITY;
+  let bestChoice: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    pw: number;
+    ph: number;
+    rotated: boolean;
+  } | null = null;
+
+  for (const fr of freeRects) {
+    for (const ori of orientations) {
+      const pw = ori.w + gap;
+      const ph = ori.h + gap;
+      if (pw <= fr.w + EPS && ph <= fr.h + EPS) {
+        let s1: number;
+        let s2: number;
+        if (rule === 'bssf') {
+          const leftoverH = Math.abs(fr.w - pw);
+          const leftoverV = Math.abs(fr.h - ph);
+          s1 = Math.min(leftoverH, leftoverV);
+          s2 = Math.max(leftoverH, leftoverV);
+        } else {
+          s1 = fr.y + ph;
+          s2 = fr.x;
+        }
+
+        if (
+          s1 < bestScore1 - EPS ||
+          (Math.abs(s1 - bestScore1) <= EPS && s2 < bestScore2 - EPS)
+        ) {
+          bestScore1 = s1;
+          bestScore2 = s2;
+          bestChoice = {
+            x: fr.x,
+            y: fr.y,
+            w: ori.w,
+            h: ori.h,
+            pw,
+            ph,
+            rotated: ori.rotated,
+          };
+        }
+      }
+    }
+  }
+
+  return bestChoice;
+}
+
+function splitAndPruneFreeRects(
+  freeRects: FreeRect[],
+  placed: { x: number; y: number; w: number; h: number }
+): FreeRect[] {
+  const next: FreeRect[] = [];
+
+  for (const fr of freeRects) {
+    const intersects =
+      placed.x < fr.x + fr.w - EPS &&
+      placed.x + placed.w > fr.x + EPS &&
+      placed.y < fr.y + fr.h - EPS &&
+      placed.y + placed.h > fr.y + EPS;
+
+    if (!intersects) {
+      next.push(fr);
+      continue;
+    }
+
+    // Top strip
+    if (placed.y > fr.y + EPS) {
+      next.push({ x: fr.x, y: fr.y, w: fr.w, h: placed.y - fr.y });
+    }
+    // Bottom strip
+    if (placed.y + placed.h < fr.y + fr.h - EPS) {
+      next.push({
+        x: fr.x,
+        y: placed.y + placed.h,
+        w: fr.w,
+        h: fr.y + fr.h - (placed.y + placed.h),
+      });
+    }
+    // Left strip
+    if (placed.x > fr.x + EPS) {
+      next.push({ x: fr.x, y: fr.y, w: placed.x - fr.x, h: fr.h });
+    }
+    // Right strip
+    if (placed.x + placed.w < fr.x + fr.w - EPS) {
+      next.push({
+        x: placed.x + placed.w,
+        y: fr.y,
+        w: fr.x + fr.w - (placed.x + placed.w),
+        h: fr.h,
+      });
+    }
+  }
+
+  // Prune any free rect completely contained in another
+  const pruned: FreeRect[] = [];
+  for (let i = 0; i < next.length; i++) {
+    const a = next[i];
+    let contained = false;
+    for (let j = 0; j < next.length; j++) {
+      if (i === j) continue;
+      const b = next[j];
+      if (
+        a.x >= b.x - EPS &&
+        a.y >= b.y - EPS &&
+        a.x + a.w <= b.x + b.w + EPS &&
+        a.y + a.h <= b.y + b.h + EPS
+      ) {
+        // If identical, keep the one with smaller index
+        const same =
+          Math.abs(a.x - b.x) <= EPS &&
+          Math.abs(a.y - b.y) <= EPS &&
+          Math.abs(a.w - b.w) <= EPS &&
+          Math.abs(a.h - b.h) <= EPS;
+        if (!same || j < i) {
+          contained = true;
+          break;
+        }
+      }
+    }
+    if (!contained) {
+      pruned.push(a);
+    }
+  }
+
+  return pruned;
+}
+
+function runMaxRectsAttempt(params: {
+  W: number;
+  H: number;
+  gap: number;
+  mode: LayoutMode;
+  exactUnits: PackUnit[];
+  fillUnits: PackUnit[];
+  rule: PlacementRule;
+}): { placed: PlacedLayoutItem[]; exactPlaced: number; bboxArea: number } {
+  const { W, H, gap, mode, exactUnits, fillUnits, rule } = params;
+  let freeRects: FreeRect[] = [{ x: 0, y: 0, w: W + gap, h: H + gap }];
+  const placed: PlacedLayoutItem[] = [];
+  let exactPlaced = 0;
+
+  for (const unit of exactUnits) {
+    const choice = findBestPlacement(freeRects, unit, gap, mode, rule);
+    if (!choice) continue;
+    placed.push({
+      fileId: unit.fileId,
+      fileIndex: unit.fileIndex,
+      activeW: unit.w,
+      activeH: unit.h,
+      x: choice.x,
+      y: choice.y,
+      w: choice.w,
+      h: choice.h,
+      rotated: choice.rotated,
+    });
+    exactPlaced++;
+    freeRects = splitAndPruneFreeRects(freeRects, {
+      x: choice.x,
+      y: choice.y,
+      w: choice.pw,
+      h: choice.ph,
+    });
+  }
+
+  // Greedily pack any "fill remaining space" files
+  if (fillUnits.length > 0) {
+    const maxFillExtra = 400;
+    let added = 0;
+    let madeProgress = true;
+    while (madeProgress && added < maxFillExtra) {
+      madeProgress = false;
+      for (const unit of fillUnits) {
+        if (added >= maxFillExtra) break;
+        const choice = findBestPlacement(freeRects, unit, gap, mode, rule);
+        if (!choice) continue;
+        placed.push({
+          fileId: unit.fileId,
+          fileIndex: unit.fileIndex,
+          activeW: unit.w,
+          activeH: unit.h,
+          x: choice.x,
+          y: choice.y,
+          w: choice.w,
+          h: choice.h,
+          rotated: choice.rotated,
+        });
+        added++;
+        madeProgress = true;
+        freeRects = splitAndPruneFreeRects(freeRects, {
+          x: choice.x,
+          y: choice.y,
+          w: choice.pw,
+          h: choice.ph,
+        });
+      }
+    }
+  }
+
+  let maxX = 0;
+  let maxY = 0;
+  for (const it of placed) {
+    maxX = Math.max(maxX, it.x + it.w);
+    maxY = Math.max(maxY, it.y + it.h);
+  }
+
+  return { placed, exactPlaced, bboxArea: maxX * maxY };
+}
+
+export interface CalculateMultiLayoutParams {
+  mediaW: number;
+  mediaH: number;
+  margin: number;
+  gap: number;
+  files: MultiFilePackSpec[];
+  mode: LayoutMode;
+  autoCenter: boolean;
+}
+
+export function calculateMultiFileLayout(params: CalculateMultiLayoutParams): MultiLayoutResult {
+  const { mediaW, mediaH, margin, gap, files, mode, autoCenter } = params;
+  const placedByFile: Record<string, number> = {};
+  const requestedByFile: Record<string, number> = {};
+  for (const f of files) {
+    placedByFile[f.id] = 0;
+    requestedByFile[f.id] = f.qtyMode === 'exact' ? Math.max(0, Math.floor(f.qty)) : 0;
+  }
+
+  const W = Math.max(0, mediaW - 2 * margin);
+  const H = Math.max(0, mediaH - 2 * margin);
+  const g = Math.max(0, gap);
+
+  if (files.length === 0 || W <= 0 || H <= 0) {
+    const totalRequested = Object.values(requestedByFile).reduce((a, b) => a + b, 0);
+    return {
+      items: [],
+      totalRequested,
+      totalPlaced: 0,
+      unplacedCount: totalRequested,
+      placedByFile,
+      requestedByFile,
+    };
+  }
+
+  // Optimal single-file full-sheet fast path
+  if (files.length === 1 && files[0].qtyMode === 'fill') {
+    const f = files[0];
+    const singleItems = calculateLayout({
+      mediaW,
+      mediaH,
+      margin,
+      gap: g,
+      itemW: f.w,
+      itemH: f.h,
+      mode,
+      autoCenter,
+    });
+    const items: PlacedLayoutItem[] = singleItems.map((it) => ({
+      ...it,
+      fileId: f.id,
+      fileIndex: 0,
+      activeW: f.w,
+      activeH: f.h,
+    }));
+    placedByFile[f.id] = items.length;
+    return {
+      items,
+      totalRequested: items.length,
+      totalPlaced: items.length,
+      unplacedCount: 0,
+      placedByFile,
+      requestedByFile,
+    };
+  }
+
+  const exactUnits: PackUnit[] = [];
+  const fillUnits: PackUnit[] = [];
+
+  files.forEach((f, idx) => {
+    if (f.w <= 0 || f.h <= 0) return;
+    if (f.qtyMode === 'fill') {
+      fillUnits.push({ fileId: f.id, fileIndex: idx, w: f.w, h: f.h });
+    } else {
+      const count = Math.max(0, Math.min(400, Math.floor(f.qty)));
+      requestedByFile[f.id] = count;
+      for (let k = 0; k < count; k++) {
+        exactUnits.push({ fileId: f.id, fileIndex: idx, w: f.w, h: f.h });
+      }
+    }
+  });
+
+  const totalRequested = exactUnits.length;
+
+  const sortStrategies: Array<(a: PackUnit, b: PackUnit) => number> = [
+    (a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h) || b.w * b.h - a.w * a.h,
+    (a, b) => b.w * b.h - a.w * a.h || Math.max(b.w, b.h) - Math.max(a.w, a.h),
+    (a, b) => b.h - a.h || b.w - a.w,
+  ];
+  const rules: PlacementRule[] = ['bssf', 'bl'];
+
+  let bestAttempt: { placed: PlacedLayoutItem[]; exactPlaced: number; bboxArea: number } | null =
+    null;
+
+  for (const sorter of sortStrategies) {
+    const sortedExact = [...exactUnits].sort(sorter);
+    const sortedFill = [...fillUnits].sort(sorter);
+    for (const rule of rules) {
+      const attempt = runMaxRectsAttempt({
+        W,
+        H,
+        gap: g,
+        mode,
+        exactUnits: sortedExact,
+        fillUnits: sortedFill,
+        rule,
+      });
+
+      if (
+        !bestAttempt ||
+        attempt.exactPlaced > bestAttempt.exactPlaced ||
+        (attempt.exactPlaced === bestAttempt.exactPlaced &&
+          attempt.placed.length > bestAttempt.placed.length) ||
+        (attempt.exactPlaced === bestAttempt.exactPlaced &&
+          attempt.placed.length === bestAttempt.placed.length &&
+          attempt.bboxArea < bestAttempt.bboxArea - EPS)
+      ) {
+        bestAttempt = attempt;
+      }
+    }
+  }
+
+  const rawPlaced = bestAttempt?.placed ?? [];
+  if (rawPlaced.length === 0) {
+    return {
+      items: [],
+      totalRequested,
+      totalPlaced: 0,
+      unplacedCount: totalRequested,
+      placedByFile,
+      requestedByFile,
+    };
+  }
+
+  let maxX = 0;
+  let maxY = 0;
+  for (const it of rawPlaced) {
+    maxX = Math.max(maxX, it.x + it.w);
+    maxY = Math.max(maxY, it.y + it.h);
+  }
+
+  const offX = autoCenter ? margin + (W - maxX) / 2 : margin;
+  const offY = autoCenter ? margin + (H - maxY) / 2 : margin;
+
+  const finalItems: PlacedLayoutItem[] = rawPlaced.map((it) => ({
+    ...it,
+    x: it.x + offX,
+    y: it.y + offY,
+  }));
+
+  for (const it of finalItems) {
+    placedByFile[it.fileId] = (placedByFile[it.fileId] ?? 0) + 1;
+  }
+
+  const exactPlaced = bestAttempt?.exactPlaced ?? 0;
+
+  return {
+    items: finalItems,
+    totalRequested,
+    totalPlaced: finalItems.length,
+    unplacedCount: Math.max(0, totalRequested - exactPlaced),
+    placedByFile,
+    requestedByFile,
+  };
+}
+
+export function findFitToOneSheetScale(params: {
+  mediaW: number;
+  mediaH: number;
+  margin: number;
+  gap: number;
+  files: MultiFilePackSpec[];
+  mode: LayoutMode;
+}): number | null {
+  const { mediaW, mediaH, margin, gap, files, mode } = params;
+  const exactOnly = files.filter((f) => f.qtyMode === 'exact' && f.qty > 0 && f.w > 0 && f.h > 0);
+  if (exactOnly.length === 0) return 1;
+
+  const fitsAt = (scale: number) => {
+    const scaled = exactOnly.map((f) => ({
+      ...f,
+      w: Math.max(0.5, f.w * scale),
+      h: Math.max(0.5, f.h * scale),
+    }));
+    const res = calculateMultiFileLayout({
+      mediaW,
+      mediaH,
+      margin,
+      gap,
+      files: scaled,
+      mode,
+      autoCenter: false,
+    });
+    return res.unplacedCount === 0;
+  };
+
+  if (fitsAt(1)) return 1;
+
+  let lo = 0.05;
+  let hi = 1.0;
+  let best: number | null = null;
+
+  for (let iter = 0; iter < 14; iter++) {
+    const mid = (lo + hi) / 2;
+    if (fitsAt(mid)) {
+      best = mid;
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+
+  if (best === null) return null;
+  // Slightly conservative floor to 3 decimals so 2-decimal cm rounding still fits cleanly
+  return Math.max(0.05, Math.floor(best * 1000) / 1000);
+}
+
+export function computeMultiLayoutStats(params: {
+  items: PlacedLayoutItem[];
+  fileCount: number;
+  mediaW: number;
+  mediaH: number;
+}) {
+  const { items, fileCount, mediaW, mediaH } = params;
+  const count = items.length;
+  const count0 = items.filter((i) => !i.rotated).length;
+  const count90 = items.filter((i) => i.rotated).length;
+
+  let breakdown = 'Unggah file untuk mulai';
+  if (fileCount > 0) {
+    if (count === 0) {
+      breakdown = 'File melebihi media';
+    } else if (fileCount > 1) {
+      const uniqueFilesPlaced = new Set(items.map((i) => i.fileId)).size;
+      breakdown = `${uniqueFilesPlaced} file · ${count0} pcs 0° + ${count90} pcs 90°`;
+      if (count90 === 0) breakdown = `${uniqueFilesPlaced} file · ${count0} pcs Normal (0°)`;
+      else if (count0 === 0) breakdown = `${uniqueFilesPlaced} file · ${count90} pcs Putar (90°)`;
+    } else if (count0 > 0 && count90 > 0) {
+      breakdown = `${count0} pcs 0° + ${count90} pcs 90°`;
+    } else if (count90 > 0) {
+      breakdown = `${count90} pcs Putar (90°)`;
+    } else {
+      breakdown = `${count0} pcs Normal (0°)`;
+    }
+  }
+
+  const mediaArea = mediaW * mediaH;
+  const usedArea = items.reduce((acc, it) => acc + it.w * it.h, 0);
+  const efficiency = mediaArea > 0 ? (usedArea / mediaArea) * 100 : 0;
+
+  const outPxW = Math.round((mediaW / 2.54) * 300);
+  const outPxH = Math.round((mediaH / 2.54) * 300);
+
+  return {
+    count,
+    count0,
+    count90,
+    breakdown,
+    efficiency,
+    outPxW,
+    outPxH,
+  };
 }
 

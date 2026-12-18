@@ -5,8 +5,11 @@ import {
   Bookmark,
   BookmarkPlus,
   Check,
+  Layers,
   Link,
   Lock,
+  Minus,
+  Plus,
   RotateCcw,
   Trash2,
   Unlink,
@@ -15,22 +18,22 @@ import {
 } from 'lucide-react';
 import {
   MEDIA_PRESETS,
+  type DesignFileEntry,
   type EffectiveDpiStatus,
   type LayoutMode,
-  type LoadedDesignFile,
+  type QtyMode,
   type SavedMediaPreset,
   type SizeMode,
 } from '../types/layout';
+import { getFileAccentColor, getFileBadgeLetter } from '../utils/layoutEngine';
 import { formatSavedPresetOptionLabel } from '../utils/mediaPresets';
 
 interface SettingsPanelProps {
-  file: LoadedDesignFile | null;
-  assumedDpi: number;
-  sizeMode: SizeMode;
-  customW: string;
-  customH: string;
-  lockRatio: boolean;
-  effectiveDpi: EffectiveDpiStatus | null;
+  entries: DesignFileEntry[];
+  selectedEntryId: string | null;
+  placedByFile: Record<string, number>;
+  activeDimensionsByFile: Record<string, { w: number; h: number }>;
+  selectedEffectiveDpi: EffectiveDpiStatus | null;
   mediaPreset: string;
   savedPresets: SavedMediaPreset[];
   mediaW: string;
@@ -40,14 +43,18 @@ interface SettingsPanelProps {
   layoutMode: LayoutMode;
   cropMarks: boolean;
   autoCenter: boolean;
-  onFileSelected: (file: File) => void;
-  onRemoveFile: () => void;
-  onAssumedDpiChange: (dpi: number) => void;
-  onSizeModeChange: (mode: SizeMode) => void;
-  onCustomWChange: (val: string) => void;
-  onCustomHChange: (val: string) => void;
-  onToggleLockRatio: () => void;
-  onResetOriginalSize: () => void;
+  onFilesSelected: (files: File[]) => void;
+  onSelectEntry: (id: string) => void;
+  onRemoveEntry: (id: string) => void;
+  onClearAllEntries: () => void;
+  onEntryQtyChange: (id: string, qty: number) => void;
+  onEntryQtyModeChange: (id: string, mode: QtyMode) => void;
+  onAssumedDpiChange: (id: string, dpi: number) => void;
+  onSizeModeChange: (id: string, mode: SizeMode) => void;
+  onCustomWChange: (id: string, val: string) => void;
+  onCustomHChange: (id: string, val: string) => void;
+  onToggleLockRatio: (id: string) => void;
+  onResetOriginalSize: (id: string) => void;
   onMediaPresetChange: (presetValue: string) => void;
   onSaveMediaPreset: (name: string) => boolean;
   onDeleteMediaPreset: (id: string) => void;
@@ -62,13 +69,11 @@ interface SettingsPanelProps {
 }
 
 export function SettingsPanel({
-  file,
-  assumedDpi,
-  sizeMode,
-  customW,
-  customH,
-  lockRatio,
-  effectiveDpi,
+  entries,
+  selectedEntryId,
+  placedByFile,
+  activeDimensionsByFile,
+  selectedEffectiveDpi,
   mediaPreset,
   savedPresets,
   mediaW,
@@ -78,8 +83,12 @@ export function SettingsPanel({
   layoutMode,
   cropMarks,
   autoCenter,
-  onFileSelected,
-  onRemoveFile,
+  onFilesSelected,
+  onSelectEntry,
+  onRemoveEntry,
+  onClearAllEntries,
+  onEntryQtyChange,
+  onEntryQtyModeChange,
   onAssumedDpiChange,
   onSizeModeChange,
   onCustomWChange,
@@ -103,6 +112,12 @@ export function SettingsPanel({
   const [isSavingPreset, setIsSavingPreset] = useState(false);
   const [newPresetName, setNewPresetName] = useState('');
 
+  const selectedEntry =
+    entries.find((e) => e.id === selectedEntryId) ?? entries[0] ?? null;
+  const selectedIndex = selectedEntry
+    ? entries.findIndex((e) => e.id === selectedEntry.id)
+    : -1;
+
   const parsedW = parseFloat(mediaW) || 31;
   const parsedH = parseFloat(mediaH) || 47;
   const parsedMargin = parseFloat(margin) || 0;
@@ -110,9 +125,9 @@ export function SettingsPanel({
   const orientationLabel = parsedW > parsedH ? 'Landscape' : 'Portrait';
 
   const dpiColorClass =
-    effectiveDpi?.tone === 'emerald'
+    selectedEffectiveDpi?.tone === 'emerald'
       ? 'text-emerald-700 dark:text-emerald-400'
-      : effectiveDpi?.tone === 'amber'
+      : selectedEffectiveDpi?.tone === 'amber'
         ? 'text-amber-700 dark:text-amber-400'
         : 'text-rose-700 dark:text-rose-400';
 
@@ -126,39 +141,57 @@ export function SettingsPanel({
 
   return (
     <div className="space-y-6">
-      {/* 1. File Desain */}
+      {/* 1. File Desain (Single & Campur Multi-File) */}
       <section className="space-y-3" aria-labelledby="section-file-heading">
         <div className="flex items-center justify-between gap-2">
-          <h2 id="section-file-heading" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            01. File Desain
-          </h2>
-          {file && (
-            <span className="text-xs font-mono font-semibold text-brand-700 dark:text-blue-400">
-              {file.fileType.toUpperCase()}
-            </span>
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 id="section-file-heading" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              01. File Desain
+            </h2>
+            {entries.length > 0 && (
+              <span
+                data-testid="file-count-badge"
+                className="text-xs font-mono font-semibold text-brand-700 dark:text-blue-400"
+              >
+                {entries.length === 1
+                  ? entries[0].file.fileType.toUpperCase()
+                  : `${entries.length} File`}
+              </span>
+            )}
+          </div>
+          {entries.length > 1 && (
+            <button
+              type="button"
+              onClick={onClearAllEntries}
+              className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline py-0.5 whitespace-nowrap"
+            >
+              Hapus Semua
+            </button>
           )}
         </div>
 
         <input
           ref={fileInputRef}
+          data-testid="design-file-input"
           type="file"
+          multiple
           accept="image/png,image/jpeg,application/pdf,.png,.jpg,.jpeg,.pdf"
           className="hidden"
           tabIndex={-1}
           aria-hidden="true"
           onChange={(e) => {
-            const chosen = e.target.files?.[0];
-            if (chosen) {
-              onFileSelected(chosen);
+            const chosen = e.target.files ? Array.from(e.target.files) : [];
+            if (chosen.length > 0) {
+              onFilesSelected(chosen);
               e.target.value = '';
             }
           }}
         />
 
-        {!file ? (
+        {entries.length === 0 ? (
           <button
             type="button"
-            aria-label="Unggah file desain PDF, PNG, atau JPG"
+            aria-label="Unggah satu atau banyak file desain PDF, PNG, atau JPG"
             onClick={() => fileInputRef.current?.click()}
             onDragOver={(e) => {
               e.preventDefault();
@@ -168,8 +201,8 @@ export function SettingsPanel({
             onDrop={(e) => {
               e.preventDefault();
               setIsDragging(false);
-              const dropped = e.dataTransfer.files?.[0];
-              if (dropped) onFileSelected(dropped);
+              const dropped = Array.from(e.dataTransfer.files || []);
+              if (dropped.length > 0) onFilesSelected(dropped);
             }}
             className={`w-full border-2 border-dashed rounded-xl p-5 text-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${
               isDragging
@@ -181,10 +214,14 @@ export function SettingsPanel({
               <UploadCloud className="w-5 h-5" aria-hidden="true" />
             </div>
             <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300">
-              <span className="font-semibold text-brand-700 dark:text-blue-400">Ketuk untuk unggah</span> atau seret
-              file ke sini
+              <span className="font-semibold text-brand-700 dark:text-blue-400">
+                Ketuk untuk unggah
+              </span>{' '}
+              atau seret banyak file ke sini
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">PDF (Vektor) · PNG (Transparan) · JPG</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              PDF · PNG · JPG — bisa campur banyak file dalam 1 lembar
+            </p>
           </button>
         ) : (
           <div
@@ -196,68 +233,207 @@ export function SettingsPanel({
             onDrop={(e) => {
               e.preventDefault();
               setIsDragging(false);
-              const dropped = e.dataTransfer.files?.[0];
-              if (dropped) onFileSelected(dropped);
+              const dropped = Array.from(e.dataTransfer.files || []);
+              if (dropped.length > 0) onFilesSelected(dropped);
             }}
-            className={`rounded-xl border p-3.5 transition-colors ${
-              isDragging
-                ? 'border-brand-600 bg-brand-50/40 dark:bg-blue-950/35'
-                : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40'
+            className={`space-y-2.5 rounded-xl transition-colors ${
+              isDragging ? 'ring-2 ring-brand-500 bg-brand-50/30 dark:bg-blue-950/25 p-1.5' : ''
             }`}
           >
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                title="Ganti file desain"
-                aria-label="Ganti file desain"
-                className="w-14 h-14 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 shrink-0 overflow-hidden hover:border-brand-500 transition-colors"
-              >
-                <img
-                  src={file.thumbUrl}
-                  alt={`Pratinjau ${file.fileName}`}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-contain"
-                />
-              </button>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate" title={file.fileName}>
-                  {file.fileName}
-                </p>
-                <p className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400 mt-0.5">
-                  {file.fileType === 'pdf'
-                    ? `${file.origW.toFixed(2)} × ${file.origH.toFixed(2)} cm (Vektor)`
-                    : `${file.pixelW} × ${file.pixelH} px`}
-                </p>
-                <p className="text-xs text-brand-700 dark:text-blue-400 font-medium mt-0.5 truncate">
-                  {file.metaSource}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onRemoveFile}
-                aria-label="Hapus File"
-                title="Hapus File"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-rose-700 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors shrink-0"
-              >
-                <Trash2 className="w-4 h-4" aria-hidden="true" />
-              </button>
+            <div
+              data-testid="design-file-list"
+              className={
+                entries.length > 4
+                  ? 'space-y-2 max-h-[420px] overflow-y-auto pr-1'
+                  : 'space-y-2'
+              }
+            >
+              {entries.map((entry, idx) => {
+                const isSelected = selectedEntry?.id === entry.id;
+                const letter = getFileBadgeLetter(idx);
+                const accent = getFileAccentColor(idx);
+                const placed = placedByFile[entry.id] ?? 0;
+                const dims = activeDimensionsByFile[entry.id] ?? {
+                  w: entry.file.origW,
+                  h: entry.file.origH,
+                };
+                const isShort = entry.qtyMode === 'exact' && placed < entry.qty;
+
+                return (
+                  <div
+                    key={entry.id}
+                    data-testid={`design-entry-${idx}`}
+                    className={`rounded-xl border p-2.5 space-y-2 transition-colors ${
+                      isSelected
+                        ? 'border-brand-500 dark:border-blue-500 bg-brand-50/40 dark:bg-blue-950/25'
+                        : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700'
+                    }`}
+                  >
+                    {/* Header file: klik untuk pilih ukuran di bagian 02 */}
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => onSelectEntry(entry.id)}
+                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                      >
+                        <div className="relative w-11 h-11 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 shrink-0 overflow-hidden">
+                          <img
+                            src={entry.file.thumbUrl}
+                            alt={`Pratinjau ${entry.file.fileName}`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-contain"
+                          />
+                          {entries.length > 1 && (
+                            <span
+                              style={{ backgroundColor: accent }}
+                              className="absolute top-0 left-0 px-1 py-0.25 text-[9px] font-mono font-bold text-white leading-tight rounded-br-md"
+                            >
+                              {letter}
+                            </span>
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate"
+                            title={entry.file.fileName}
+                          >
+                            {entry.file.fileName}
+                          </p>
+                          <p className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400 mt-0.5 truncate">
+                            {dims.w.toFixed(1)} × {dims.h.toFixed(1)} cm
+                            {entry.sizeMode === 'custom' ? ' (Custom)' : ' (1:1)'}
+                          </p>
+                          <p
+                            data-testid={`entry-status-${idx}`}
+                            className={`text-[11px] font-mono tabular-nums font-semibold mt-0.5 truncate ${
+                              isShort
+                                ? 'text-amber-700 dark:text-amber-400'
+                                : 'text-emerald-700 dark:text-emerald-400'
+                            }`}
+                          >
+                            {entry.qtyMode === 'fill'
+                              ? `${placed} pcs masuk · Auto Penuh`
+                              : isShort
+                                ? `${placed}/${entry.qty} masuk (${entry.qty - placed} belum muat)`
+                                : `${placed}/${entry.qty} pcs masuk`}
+                          </p>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid={`remove-entry-${idx}`}
+                        onClick={() => onRemoveEntry(entry.id)}
+                        aria-label={`Hapus file ${entry.file.fileName}`}
+                        title={`Hapus ${entry.file.fileName}`}
+                        className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 dark:text-slate-500 hover:text-rose-700 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    {/* Kontrol Jumlah (Qty / Isi Sisa) */}
+                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-700/60">
+                      {entry.qtyMode === 'exact' ? (
+                        <>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                              Jumlah:
+                            </span>
+                            <div className="flex items-center rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 overflow-hidden">
+                              <button
+                                type="button"
+                                aria-label={`Kurangi jumlah ${entry.file.fileName}`}
+                                onClick={() => onEntryQtyChange(entry.id, Math.max(1, entry.qty - 1))}
+                                className="w-7 h-7 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                              >
+                                <Minus className="w-3 h-3" aria-hidden="true" />
+                              </button>
+                              <input
+                                data-testid={`qty-input-${idx}`}
+                                type="number"
+                                min="1"
+                                max="400"
+                                step="1"
+                                inputMode="numeric"
+                                aria-label={`Jumlah pcs ${entry.file.fileName}`}
+                                value={entry.qty}
+                                onChange={(e) => {
+                                  const parsed = parseInt(e.target.value, 10);
+                                  onEntryQtyChange(
+                                    entry.id,
+                                    Number.isNaN(parsed) ? 1 : Math.max(1, Math.min(400, parsed))
+                                  );
+                                }}
+                                className="w-11 h-7 bg-transparent text-center text-xs font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              />
+                              <button
+                                type="button"
+                                aria-label={`Tambah jumlah ${entry.file.fileName}`}
+                                onClick={() => onEntryQtyChange(entry.id, Math.min(400, entry.qty + 1))}
+                                className="w-7 h-7 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                              >
+                                <Plus className="w-3 h-3" aria-hidden="true" />
+                              </button>
+                            </div>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">pcs</span>
+                          </div>
+                          <button
+                            type="button"
+                            data-testid={`qty-fill-btn-${idx}`}
+                            onClick={() => onEntryQtyModeChange(entry.id, 'fill')}
+                            className="px-2 py-1 rounded-md text-[11px] font-semibold text-brand-700 dark:text-blue-400 hover:bg-brand-50 dark:hover:bg-blue-950/50 transition-colors whitespace-nowrap"
+                          >
+                            {entries.length > 1 ? 'Isi Sisa' : 'Penuhi Lembar'}
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-brand-700 dark:text-blue-300">
+                            <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            {entries.length > 1 ? 'Isi Sisa Ruang Lembar' : 'Penuhi 1 Lembar Otomatis'}
+                          </span>
+                          <button
+                            type="button"
+                            data-testid={`qty-exact-btn-${idx}`}
+                            onClick={() => onEntryQtyModeChange(entry.id, 'exact')}
+                            className="px-2 py-1 rounded-md text-[11px] font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+                          >
+                            Atur Jumlah
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
+
+            <button
+              type="button"
+              data-testid="add-more-files-btn"
+              onClick={() => fileInputRef.current?.click()}
+              className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/30 hover:border-brand-500 dark:hover:border-blue-500 hover:bg-brand-50/30 dark:hover:bg-blue-950/25 text-xs font-semibold text-brand-700 dark:text-blue-400 inline-flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+              Tambah File Lain ke 1 Lembar (Campur / Acak)
+            </button>
           </div>
         )}
 
-        {file?.missingDpi && (
+        {selectedEntry?.file.missingDpi && (
           <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 space-y-2">
             <div className="flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
               <label htmlFor="fallbackDpiSelect" className="text-xs font-medium text-amber-900 dark:text-amber-200 leading-snug">
-                Metadata DPI tidak ditemukan. Pilih <strong>Asumsi DPI Asli</strong>:
+                Metadata DPI tidak ditemukan untuk <strong>{selectedEntry.file.fileName}</strong>.
+                Pilih <strong>Asumsi DPI Asli</strong>:
               </label>
             </div>
             <select
               id="fallbackDpiSelect"
-              value={assumedDpi}
-              onChange={(e) => onAssumedDpiChange(Number(e.target.value))}
+              value={selectedEntry.assumedDpi}
+              onChange={(e) => onAssumedDpiChange(selectedEntry.id, Number(e.target.value))}
               className="w-full min-h-[44px] rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-semibold text-slate-800 dark:text-slate-100 focus:border-amber-600 focus:outline-none"
             >
               <option value={300}>300 DPI (Standar Cetak)</option>
@@ -271,21 +447,35 @@ export function SettingsPanel({
 
       <hr className="border-slate-200/80 dark:border-slate-800" />
 
-      {/* 2. Ukuran Cetak File */}
+      {/* 2. Ukuran Cetak File (Untuk File Terpilih) */}
       <section className="space-y-3" aria-labelledby="section-size-heading">
         <div className="flex items-center justify-between gap-2">
           <h2 id="section-size-heading" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             02. Ukuran Cetak File
           </h2>
-          {effectiveDpi && (
+          {selectedEffectiveDpi && (
             <span
               data-testid="effective-dpi-label"
               className={`text-xs font-mono tabular-nums font-semibold ${dpiColorClass}`}
             >
-              {effectiveDpi.label}
+              {selectedEffectiveDpi.label}
             </span>
           )}
         </div>
+
+        {entries.length > 1 && selectedEntry && selectedIndex >= 0 && (
+          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+            <span
+              style={{ backgroundColor: getFileAccentColor(selectedIndex) }}
+              className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold text-white shrink-0"
+            >
+              File {getFileBadgeLetter(selectedIndex)}
+            </span>
+            <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+              {selectedEntry.file.fileName}
+            </span>
+          </div>
+        )}
 
         <div
           role="group"
@@ -294,10 +484,11 @@ export function SettingsPanel({
         >
           <button
             type="button"
-            aria-pressed={sizeMode === 'original'}
-            onClick={() => onSizeModeChange('original')}
-            className={`min-h-[40px] py-1.5 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
-              sizeMode === 'original'
+            disabled={!selectedEntry}
+            aria-pressed={(selectedEntry?.sizeMode ?? 'original') === 'original'}
+            onClick={() => selectedEntry && onSizeModeChange(selectedEntry.id, 'original')}
+            className={`min-h-[40px] py-1.5 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
+              (selectedEntry?.sizeMode ?? 'original') === 'original'
                 ? 'bg-white dark:bg-slate-700 text-brand-700 dark:text-blue-300 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
@@ -306,10 +497,11 @@ export function SettingsPanel({
           </button>
           <button
             type="button"
-            aria-pressed={sizeMode === 'custom'}
-            onClick={() => onSizeModeChange('custom')}
-            className={`min-h-[40px] py-1.5 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
-              sizeMode === 'custom'
+            disabled={!selectedEntry}
+            aria-pressed={selectedEntry?.sizeMode === 'custom'}
+            onClick={() => selectedEntry && onSizeModeChange(selectedEntry.id, 'custom')}
+            className={`min-h-[40px] py-1.5 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
+              selectedEntry?.sizeMode === 'custom'
                 ? 'bg-white dark:bg-slate-700 text-brand-700 dark:text-blue-300 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
@@ -318,77 +510,78 @@ export function SettingsPanel({
           </button>
         </div>
 
-        {sizeMode === 'original' ? (
+        {(selectedEntry?.sizeMode ?? 'original') === 'original' ? (
           <div className="p-3 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/60 flex items-center gap-2">
             <Lock className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" aria-hidden="true" />
             <span className="text-xs font-mono tabular-nums font-semibold text-emerald-900 dark:text-emerald-200 truncate">
-              {file
-                ? `${file.origW.toFixed(2)} × ${file.origH.toFixed(2)} cm — Terkunci 1:1`
+              {selectedEntry
+                ? `${selectedEntry.file.origW.toFixed(2)} × ${selectedEntry.file.origH.toFixed(2)} cm — Terkunci 1:1`
                 : 'Belum ada file dimuat'}
             </span>
           </div>
         ) : (
-          <div className="space-y-3 p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="customItemW" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Lebar File (cm)
-                </label>
-                <input
-                  id="customItemW"
-                  type="number"
-                  step="0.1"
-                  min="0.5"
-                  value={customW}
-                  onChange={(e) => onCustomWChange(e.target.value)}
-                  className="w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100 focus:border-brand-600 dark:focus:border-blue-500 focus:outline-none"
-                />
+          selectedEntry && (
+            <div className="space-y-3 p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="customItemW" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Lebar File (cm)
+                  </label>
+                  <input
+                    id="customItemW"
+                    type="number"
+                    step="0.1"
+                    min="0.5"
+                    value={selectedEntry.customWInput}
+                    onChange={(e) => onCustomWChange(selectedEntry.id, e.target.value)}
+                    className="w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100 focus:border-brand-600 dark:focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="customItemH" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Tinggi File (cm)
+                  </label>
+                  <input
+                    id="customItemH"
+                    type="number"
+                    step="0.1"
+                    min="0.5"
+                    value={selectedEntry.customHInput}
+                    onChange={(e) => onCustomHChange(selectedEntry.id, e.target.value)}
+                    className="w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100 focus:border-brand-600 dark:focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
               </div>
-              <div>
-                <label htmlFor="customItemH" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Tinggi File (cm)
-                </label>
-                <input
-                  id="customItemH"
-                  type="number"
-                  step="0.1"
-                  min="0.5"
-                  value={customH}
-                  onChange={(e) => onCustomHChange(e.target.value)}
-                  className="w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100 focus:border-brand-600 dark:focus:border-blue-500 focus:outline-none"
-                />
-              </div>
-            </div>
 
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                aria-pressed={lockRatio}
-                onClick={onToggleLockRatio}
-                className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
-                  lockRatio
-                    ? 'bg-brand-50 dark:bg-blue-950/60 text-brand-700 dark:text-blue-300 border-brand-200 dark:border-blue-800'
-                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
-              >
-                {lockRatio ? (
-                  <Link className="w-3.5 h-3.5" aria-hidden="true" />
-                ) : (
-                  <Unlink className="w-3.5 h-3.5" aria-hidden="true" />
-                )}
-                {lockRatio ? 'Kunci Rasio: Aktif' : 'Kunci Rasio: Bebas'}
-              </button>
-              <button
-                type="button"
-                disabled={!file}
-                onClick={onResetOriginalSize}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                Reset Asli
-              </button>
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  aria-pressed={selectedEntry.lockRatio}
+                  onClick={() => onToggleLockRatio(selectedEntry.id)}
+                  className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+                    selectedEntry.lockRatio
+                      ? 'bg-brand-50 dark:bg-blue-950/60 text-brand-700 dark:text-blue-300 border-brand-200 dark:border-blue-800'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {selectedEntry.lockRatio ? (
+                    <Link className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Unlink className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  {selectedEntry.lockRatio ? 'Kunci Rasio: Aktif' : 'Kunci Rasio: Bebas'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onResetOriginalSize(selectedEntry.id)}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition-colors whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  Reset Asli
+                </button>
+              </div>
             </div>
-          </div>
+          )
         )}
       </section>
 
