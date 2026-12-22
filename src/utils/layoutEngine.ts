@@ -826,3 +826,33 @@ export function computeMultiLayoutStats(params: {
   };
 }
 
+export function computeDuplicateQty(params: {
+  qtyMode: 'exact' | 'fill';
+  currentQty: number;
+  placedCount: number;
+  maxQty?: number;
+}): number {
+  const maxQty = params.maxQty ?? 400;
+  const base =
+    params.qtyMode === 'fill' && params.placedCount > 0
+      ? Math.floor(params.placedCount)
+      : Math.max(1, Math.floor(params.currentQty));
+  return Math.min(maxQty, Math.max(2, base * 2));
+}
+
+export function shouldAutoDisableCropMarks(
+  fileTypes: Array<'pdf' | 'png' | 'jpeg'>
+): boolean {
+  return fileTypes.length > 0 && fileTypes.every((t) => t === 'png');
+}
+
+export function shouldDrawCropMarksForItem(params: {
+  cropMarks: boolean;
+  fileType?: 'pdf' | 'png' | 'jpeg';
+  allowCropMarksOnPng: boolean;
+}): boolean {
+  if (!params.cropMarks) return false;
+  if (params.fileType === 'png' && !params.allowCropMarksOnPng) return false;
+  return true;
+}
+

@@ -2,7 +2,11 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { LoadedDesignFile, PlacedLayoutItem } from '../types/layout';
 import { parseJpegDpi, parsePngPhys } from './binaryMetadata';
-import { getFileAccentColor, getFileBadgeLetter } from './layoutEngine';
+import {
+  getFileAccentColor,
+  getFileBadgeLetter,
+  shouldDrawCropMarksForItem,
+} from './layoutEngine';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -157,6 +161,8 @@ export function renderItemsToContext(params: {
   cropMarks: boolean;
   isHighRes: boolean;
   showFileBadges?: boolean;
+  fileTypesByFileId?: Map<string, 'pdf' | 'png' | 'jpeg'>;
+  allowCropMarksOnPng?: boolean;
 }) {
   const {
     ctx,
@@ -168,6 +174,8 @@ export function renderItemsToContext(params: {
     cropMarks,
     isHighRes,
     showFileBadges = false,
+    fileTypesByFileId,
+    allowCropMarksOnPng = true,
   } = params;
 
   ctx.imageSmoothingEnabled = true;
@@ -226,7 +234,13 @@ export function renderItemsToContext(params: {
       }
     }
 
-    if (cropMarks) {
+    const drawCropMarks = shouldDrawCropMarksForItem({
+      cropMarks,
+      fileType: fileTypesByFileId?.get(item.fileId),
+      allowCropMarksOnPng,
+    });
+
+    if (drawCropMarks) {
       const markLen = isHighRes
         ? 0.25 * pxPerCm
         : Math.min(pxPerCm * 0.25, Math.min(w, h) * 0.18);

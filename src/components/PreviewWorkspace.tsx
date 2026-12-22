@@ -16,6 +16,7 @@ interface PreviewWorkspaceProps {
   isDark: boolean;
   fileCount: number;
   sourcesByFileId: Map<string, HTMLCanvasElement>;
+  fileTypesByFileId: Map<string, 'pdf' | 'png' | 'jpeg'>;
   items: PlacedLayoutItem[];
   mediaW: number;
   mediaH: number;
@@ -28,6 +29,7 @@ interface PreviewWorkspaceProps {
   totalRequested: number;
   pngTransparent: boolean;
   cropMarks: boolean;
+  allowCropMarksOnPng: boolean;
   zoom: number;
   stats: {
     count: number;
@@ -49,6 +51,7 @@ export function PreviewWorkspace({
   isDark,
   fileCount,
   sourcesByFileId,
+  fileTypesByFileId,
   items,
   mediaW,
   mediaH,
@@ -58,6 +61,7 @@ export function PreviewWorkspace({
   totalRequested,
   pngTransparent,
   cropMarks,
+  allowCropMarksOnPng,
   zoom,
   stats,
   onFitToOneSheet,
@@ -171,11 +175,13 @@ export function PreviewWorkspace({
       renderItemsToContext({
         ctx,
         sourcesByFileId,
+        fileTypesByFileId,
         items,
         originX: padLeft,
         originY: padTop,
         pxPerCm: scale,
         cropMarks,
+        allowCropMarksOnPng,
         isHighRes: false,
         showFileBadges: fileCount > 1,
       });
@@ -196,12 +202,14 @@ export function PreviewWorkspace({
     isDark,
     fileCount,
     sourcesByFileId,
+    fileTypesByFileId,
     items,
     mediaW,
     mediaH,
     margin,
     pngTransparent,
     cropMarks,
+    allowCropMarksOnPng,
     zoom,
   ]);
 
@@ -339,6 +347,7 @@ export function PreviewWorkspace({
           </button>
           <button
             type="button"
+            data-testid="toolbar-cropmarks-btn"
             aria-pressed={cropMarks}
             onClick={onToggleCropMarks}
             className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${

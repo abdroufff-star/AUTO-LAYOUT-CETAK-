@@ -2,7 +2,7 @@ import { PDFDocument, type PDFEmbeddedPage, type PDFImage, degrees, rgb } from '
 import type { LoadedDesignFile, PlacedLayoutItem } from '../types/layout';
 import { injectPngPhys300Dpi } from './binaryMetadata';
 import { renderItemsToContext } from './fileProcessor';
-import { cmToPt, sanitizeFilename } from './layoutEngine';
+import { cmToPt, sanitizeFilename, shouldDrawCropMarksForItem } from './layoutEngine';
 
 function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -21,9 +21,18 @@ export async function exportPDFLossless(params: {
   mediaW: number;
   mediaH: number;
   cropMarks: boolean;
+  allowCropMarksOnPng?: boolean;
   rawOutputName: string;
 }): Promise<string> {
-  const { filesById, items, mediaW, mediaH, cropMarks, rawOutputName } = params;
+  const {
+    filesById,
+    items,
+    mediaW,
+    mediaH,
+    cropMarks,
+    allowCropMarksOnPng = true,
+    rawOutputName,
+  } = params;
   const outName = sanitizeFilename(rawOutputName);
 
   const pdfDoc = await PDFDocument.create();
@@ -71,8 +80,15 @@ export async function exportPDFLossless(params: {
       page.drawImage(embImg, drawOpts);
     }
 
-    // 0.15 mm vector crop marks (~0.425 pt)
-    if (cropMarks) {
+    // 0.15 mm vector crop marks (~0.425 pt) — PNG files skip automatically unless enabled
+    const itemFileType = filesById.get(item.fileId)?.fileType;
+    if (
+      shouldDrawCropMarksForItem({
+        cropMarks,
+        fileType: itemFileType,
+        allowCropMarksOnPng,
+      })
+    ) {
       const m = Math.min(cmToPt(0.25), Math.min(boxW, boxH) * 0.15);
       const lineOpts = { thickness: 0.425, color: rgb(0.25, 0.25, 0.25) };
 
@@ -134,10 +150,20 @@ export async function exportPNG300Dpi(params: {
   mediaW: number;
   mediaH: number;
   cropMarks: boolean;
+  allowCropMarksOnPng?: boolean;
   pngTransparent: boolean;
   rawOutputName: string;
 }): Promise<string> {
-  const { filesById, items, mediaW, mediaH, cropMarks, pngTransparent, rawOutputName } = params;
+  const {
+    filesById,
+    items,
+    mediaW,
+    mediaH,
+    cropMarks,
+    allowCropMarksOnPng = true,
+    pngTransparent,
+    rawOutputName,
+  } = params;
 
   const outName = sanitizeFilename(rawOutputName);
   const outW = Math.round((mediaW / 2.54) * 300);
@@ -197,6 +223,11 @@ export async function exportPNG300Dpi(params: {
     ctx.clearRect(0, 0, outW, outH);
   }
 
+  const fileTypesByFileId = new Map<string, 'pdf' | 'png' | 'jpeg'>();
+  filesById.forEach((f, id) => {
+    fileTypesByFileId.set(id, f.fileType);
+  });
+
   renderItemsToContext({
     ctx,
     sourcesByFileId: highResSources,
@@ -207,6 +238,8 @@ export async function exportPNG300Dpi(params: {
     cropMarks,
     isHighRes: true,
     showFileBadges: false,
+    fileTypesByFileId,
+    allowCropMarksOnPng,
   });
 
   const rawBlob = await new Promise<Blob | null>((res) => offCanvas.toBlob(res, 'image/png'));

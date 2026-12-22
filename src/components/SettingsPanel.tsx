@@ -5,6 +5,7 @@ import {
   Bookmark,
   BookmarkPlus,
   Check,
+  CopyPlus,
   Layers,
   Link,
   Lock,
@@ -42,12 +43,14 @@ interface SettingsPanelProps {
   gap: string;
   layoutMode: LayoutMode;
   cropMarks: boolean;
+  allowCropMarksOnPng: boolean;
   autoCenter: boolean;
   onFilesSelected: (files: File[]) => void;
   onSelectEntry: (id: string) => void;
   onRemoveEntry: (id: string) => void;
   onClearAllEntries: () => void;
   onEntryQtyChange: (id: string, qty: number) => void;
+  onDuplicateEntryQty: (id: string) => void;
   onEntryQtyModeChange: (id: string, mode: QtyMode) => void;
   onAssumedDpiChange: (id: string, dpi: number) => void;
   onSizeModeChange: (id: string, mode: SizeMode) => void;
@@ -82,12 +85,14 @@ export function SettingsPanel({
   gap,
   layoutMode,
   cropMarks,
+  allowCropMarksOnPng,
   autoCenter,
   onFilesSelected,
   onSelectEntry,
   onRemoveEntry,
   onClearAllEntries,
   onEntryQtyChange,
+  onDuplicateEntryQty,
   onEntryQtyModeChange,
   onAssumedDpiChange,
   onSizeModeChange,
@@ -332,15 +337,12 @@ export function SettingsPanel({
                       </button>
                     </div>
 
-                    {/* Kontrol Jumlah (Qty / Isi Sisa) */}
-                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-700/60">
+                    {/* Kontrol Jumlah (Qty / Duplikat ×2 / Isi Sisa) */}
+                    <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-slate-200/70 dark:border-slate-700/60">
                       {entry.qtyMode === 'exact' ? (
                         <>
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                              Jumlah:
-                            </span>
-                            <div className="flex items-center rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 overflow-hidden">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <div className="flex items-center rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 overflow-hidden shrink-0">
                               <button
                                 type="button"
                                 aria-label={`Kurangi jumlah ${entry.file.fileName}`}
@@ -365,7 +367,7 @@ export function SettingsPanel({
                                     Number.isNaN(parsed) ? 1 : Math.max(1, Math.min(400, parsed))
                                   );
                                 }}
-                                className="w-11 h-7 bg-transparent text-center text-xs font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                className="w-10 h-7 bg-transparent text-center text-xs font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                               />
                               <button
                                 type="button"
@@ -376,31 +378,60 @@ export function SettingsPanel({
                                 <Plus className="w-3 h-3" aria-hidden="true" />
                               </button>
                             </div>
-                            <span className="text-[11px] text-slate-500 dark:text-slate-400">pcs</span>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                              pcs
+                            </span>
+                            <button
+                              type="button"
+                              data-testid={`qty-duplicate-btn-${idx}`}
+                              disabled={entry.qty >= 400}
+                              onClick={() => onDuplicateEntryQty(entry.id)}
+                              aria-label={`Duplikat jumlah ${entry.file.fileName} (×2)`}
+                              title="Duplikat cepat jumlah pcs (×2)"
+                              className="h-7 px-2 rounded-md border border-brand-200 dark:border-blue-800/80 bg-brand-50/70 dark:bg-blue-950/50 hover:bg-brand-100 dark:hover:bg-blue-900/60 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-mono font-semibold text-brand-700 dark:text-blue-300 inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+                            >
+                              <CopyPlus className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              ×2
+                            </button>
                           </div>
                           <button
                             type="button"
                             data-testid={`qty-fill-btn-${idx}`}
                             onClick={() => onEntryQtyModeChange(entry.id, 'fill')}
-                            className="px-2 py-1 rounded-md text-[11px] font-semibold text-brand-700 dark:text-blue-400 hover:bg-brand-50 dark:hover:bg-blue-950/50 transition-colors whitespace-nowrap"
+                            className="px-2 py-1 rounded-md text-[11px] font-semibold text-brand-700 dark:text-blue-400 hover:bg-brand-50 dark:hover:bg-blue-950/50 transition-colors whitespace-nowrap shrink-0"
                           >
                             {entries.length > 1 ? 'Isi Sisa' : 'Penuhi Lembar'}
                           </button>
                         </>
                       ) : (
                         <>
-                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-brand-700 dark:text-blue-300">
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-brand-700 dark:text-blue-300 min-w-0 truncate">
                             <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            {entries.length > 1 ? 'Isi Sisa Ruang Lembar' : 'Penuhi 1 Lembar Otomatis'}
+                            <span className="truncate">
+                              {entries.length > 1 ? 'Isi Sisa Lembar' : 'Penuhi 1 Lembar'}
+                            </span>
                           </span>
-                          <button
-                            type="button"
-                            data-testid={`qty-exact-btn-${idx}`}
-                            onClick={() => onEntryQtyModeChange(entry.id, 'exact')}
-                            className="px-2 py-1 rounded-md text-[11px] font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-                          >
-                            Atur Jumlah
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              data-testid={`qty-duplicate-btn-${idx}`}
+                              onClick={() => onDuplicateEntryQty(entry.id)}
+                              aria-label={`Duplikat jumlah ${entry.file.fileName} (×2)`}
+                              title="Duplikat cepat jumlah pcs (×2)"
+                              className="h-7 px-2 rounded-md border border-brand-200 dark:border-blue-800/80 bg-brand-50/70 dark:bg-blue-950/50 hover:bg-brand-100 dark:hover:bg-blue-900/60 text-[11px] font-mono font-semibold text-brand-700 dark:text-blue-300 inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                            >
+                              <CopyPlus className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              ×2
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={`qty-exact-btn-${idx}`}
+                              onClick={() => onEntryQtyModeChange(entry.id, 'exact')}
+                              className="h-7 px-2 rounded-md text-[11px] font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+                            >
+                              Atur Jumlah
+                            </button>
+                          </div>
                         </>
                       )}
                     </div>
@@ -877,17 +908,28 @@ export function SettingsPanel({
         </fieldset>
 
         <div className="space-y-1 pt-1">
-          <label className="flex items-center justify-between min-h-[44px] cursor-pointer px-2.5 py-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-              Tanda Potong (Crop Marks 0.15 mm)
-            </span>
-            <input
-              type="checkbox"
-              checked={cropMarks}
-              onChange={(e) => onCropMarksChange(e.target.checked)}
-              className="w-5 h-5 rounded accent-brand-600 border-slate-300 dark:border-slate-700"
-            />
-          </label>
+          <div className="space-y-1">
+            <label className="flex items-center justify-between min-h-[44px] cursor-pointer px-2.5 py-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                Tanda Potong (Crop Marks 0.15 mm)
+              </span>
+              <input
+                data-testid="settings-cropmarks-checkbox"
+                type="checkbox"
+                checked={cropMarks}
+                onChange={(e) => onCropMarksChange(e.target.checked)}
+                className="w-5 h-5 rounded accent-brand-600 border-slate-300 dark:border-slate-700"
+              />
+            </label>
+            {entries.some((e) => e.file.fileType === 'png') && !allowCropMarksOnPng && (
+              <p
+                data-testid="png-nocrop-note"
+                className="px-2.5 text-[11px] text-slate-500 dark:text-slate-400"
+              >
+                File PNG otomatis tanpa tanda potong.
+              </p>
+            )}
+          </div>
           <label className="flex items-center justify-between min-h-[44px] cursor-pointer px-2.5 py-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
             <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
               Tengahkan Susunan (Auto-Center)

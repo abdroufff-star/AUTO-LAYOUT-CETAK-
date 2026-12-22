@@ -24,9 +24,11 @@ import {
   calculateEffectiveDpi,
   calculateMultiFileLayout,
   calculatePrintCost,
+  computeDuplicateQty,
   computeMultiLayoutStats,
   findFitToOneSheetScale,
   generateSmartFilename,
+  shouldAutoDisableCropMarks,
 } from './utils/layoutEngine';
 import {
   buildPresetShortTag,
@@ -68,6 +70,7 @@ export default function App() {
   const [gapInput, setGapInput] = useState<string>('0');
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('auto');
   const [cropMarks, setCropMarks] = useState<boolean>(true);
+  const [allowCropMarksOnPng, setAllowCropMarksOnPng] = useState<boolean>(false);
   const [autoCenter, setAutoCenter] = useState<boolean>(true);
   const [pngTransparent, setPngTransparent] = useState<boolean>(true);
 
@@ -222,6 +225,14 @@ export default function App() {
     return map;
   }, [entries]);
 
+  const fileTypesByFileId = useMemo(() => {
+    const map = new Map<string, 'pdf' | 'png' | 'jpeg'>();
+    for (const entry of entries) {
+      map.set(entry.id, entry.file.fileType);
+    }
+    return map;
+  }, [entries]);
+
   const activeFileSummary = useMemo(() => {
     if (entries.length === 0) {
       return { title: '—', subtitle: 'Belum ada file' };
@@ -326,28 +337,44 @@ export default function App() {
           return;
         }
 
-        setEntries((prev) => {
-          const isSingleFirstFile = prev.length === 0 && loadedEntries.length === 1;
-          if (isSingleFirstFile) {
-            return [{ ...loadedEntries[0], qtyMode: 'fill', qty: 10 }];
-          }
-
+        const prevEntries = entries;
+        const isSingleFirstFile = prevEntries.length === 0 && loadedEntries.length === 1;
+        let nextEntries: DesignFileEntry[];
+        if (isSingleFirstFile) {
+          nextEntries = [{ ...loadedEntries[0], qtyMode: 'fill', qty: 10 }];
+        } else {
           // When combining multiple files in 1 sheet, switch a lone auto-fill file to 10 pcs exact
           const normalizedPrev: DesignFileEntry[] =
-            prev.length === 1 && prev[0].qtyMode === 'fill'
-              ? [{ ...prev[0], qtyMode: 'exact', qty: 10 }]
-              : prev;
+            prevEntries.length === 1 && prevEntries[0].qtyMode === 'fill'
+              ? [{ ...prevEntries[0], qtyMode: 'exact', qty: 10 }]
+              : prevEntries;
+          nextEntries = [...normalizedPrev, ...loadedEntries];
+        }
 
-          return [...normalizedPrev, ...loadedEntries];
-        });
-
+        setEntries(nextEntries);
         setSelectedEntryId(loadedEntries[0].id);
         setUserEditedFilename(false);
+
+        const nextFileTypes = nextEntries.map((e) => e.file.fileType);
+        const allPng = shouldAutoDisableCropMarks(nextFileTypes);
+        const uploadedHasPng = loadedEntries.some((e) => e.file.fileType === 'png');
+
+        if (prevEntries.length === 0) {
+          setAllowCropMarksOnPng(false);
+          setCropMarks(!allPng);
+        } else if (allPng && !allowCropMarksOnPng) {
+          setCropMarks(false);
+        }
+
+        const pngAutoNote =
+          uploadedHasPng && (prevEntries.length === 0 || !allowCropMarksOnPng)
+            ? ' · PNG otomatis tanpa tanda potong'
+            : '';
 
         if (loadedEntries.length === 1 && failedCount === 0) {
           const f = loadedEntries[0].file;
           showToast(
-            `${f.fileType === 'pdf' ? 'PDF' : 'Gambar'} dimuat (${f.origW.toFixed(2)} × ${f.origH.toFixed(2)} cm)`
+            `${f.fileType === 'pdf' ? 'PDF' : 'Gambar'} dimuat (${f.origW.toFixed(2)} × ${f.origH.toFixed(2)} cm)${pngAutoNote}`
           );
         } else if (failedCount > 0) {
           showToast(
@@ -355,28 +382,41 @@ export default function App() {
             'error'
           );
         } else {
-          showToast(`${loadedEntries.length} file ditambahkan ke 1 lembar cetak (masing-masing 10 pcs).`);
+          showToast(
+            `${loadedEntries.length} file ditambahkan ke 1 lembar cetak (masing-masing 10 pcs)${pngAutoNote}.`
+          );
         }
       } finally {
         setLoading(null);
       }
     },
-    [showToast]
+    [entries, allowCropMarksOnPng, showToast]
   );
 
-  const handleRemoveEntry = useCallback((id: string) => {
-    setEntries((prev) => {
-      const target = prev.find((e) => e.id === id);
+  const handleRemoveEntry = useCallback(
+    (id: string) => {
+      const target = entries.find((e) => e.id === id);
       if (target && target.file.thumbUrl.startsWith('blob:')) {
         URL.revokeObjectURL(target.file.thumbUrl);
         blobUrlsRef.current.delete(target.file.thumbUrl);
       }
-      const next = prev.filter((e) => e.id !== id);
+      const next = entries.filter((e) => e.id !== id);
+      setEntries(next);
       setSelectedEntryId((curr) => (curr === id ? (next[0]?.id ?? null) : curr));
-      return next;
-    });
-    setUserEditedFilename(false);
-  }, []);
+      setUserEditedFilename(false);
+
+      if (next.length === 0) {
+        setCropMarks(true);
+        setAllowCropMarksOnPng(false);
+      } else if (
+        shouldAutoDisableCropMarks(next.map((e) => e.file.fileType)) &&
+        !allowCropMarksOnPng
+      ) {
+        setCropMarks(false);
+      }
+    },
+    [entries, allowCropMarksOnPng]
+  );
 
   const handleClearAllEntries = useCallback(() => {
     setEntries((prev) => {
@@ -390,6 +430,8 @@ export default function App() {
     });
     setSelectedEntryId(null);
     setUserEditedFilename(false);
+    setCropMarks(true);
+    setAllowCropMarksOnPng(false);
     showToast('Semua file desain dihapus dari lembar.');
   }, [showToast]);
 
@@ -399,8 +441,31 @@ export default function App() {
     );
   }, []);
 
+  const handleDuplicateEntryQty = useCallback(
+    (id: string) => {
+      setEntries((prev) =>
+        prev.map((e) => {
+          if (e.id !== id) return e;
+          const nextQty = computeDuplicateQty({
+            qtyMode: e.qtyMode,
+            currentQty: e.qty,
+            placedCount: multiLayout.placedByFile[id] ?? 0,
+            maxQty: 400,
+          });
+          return { ...e, qtyMode: 'exact', qty: nextQty };
+        })
+      );
+    },
+    [multiLayout.placedByFile]
+  );
+
   const handleEntryQtyModeChange = useCallback((id: string, mode: QtyMode) => {
     setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, qtyMode: mode } : e)));
+  }, []);
+
+  const handleCropMarksChange = useCallback((checked: boolean) => {
+    setCropMarks(checked);
+    setAllowCropMarksOnPng(checked);
   }, []);
 
   const handleAssumedDpiChange = useCallback((id: string, dpi: number) => {
@@ -648,6 +713,7 @@ export default function App() {
         mediaW,
         mediaH,
         cropMarks,
+        allowCropMarksOnPng,
         rawOutputName: outputFileName,
       });
       showToast(`PDF Lossless "${savedName}" berhasil diunduh.`);
@@ -656,7 +722,17 @@ export default function App() {
     } finally {
       setLoading(null);
     }
-  }, [entries, filesById, layoutItems, mediaW, mediaH, cropMarks, outputFileName, showToast]);
+  }, [
+    entries,
+    filesById,
+    layoutItems,
+    mediaW,
+    mediaH,
+    cropMarks,
+    allowCropMarksOnPng,
+    outputFileName,
+    showToast,
+  ]);
 
   const handleExportPNG = useCallback(async () => {
     if (entries.length === 0 || layoutItems.length === 0) return;
@@ -672,6 +748,7 @@ export default function App() {
         mediaW,
         mediaH,
         cropMarks,
+        allowCropMarksOnPng,
         pngTransparent,
         rawOutputName: outputFileName,
       });
@@ -691,6 +768,7 @@ export default function App() {
     mediaW,
     mediaH,
     cropMarks,
+    allowCropMarksOnPng,
     pngTransparent,
     outputFileName,
     stats.outPxW,
@@ -743,12 +821,14 @@ export default function App() {
                 gap={gapInput}
                 layoutMode={layoutMode}
                 cropMarks={cropMarks}
+                allowCropMarksOnPng={allowCropMarksOnPng}
                 autoCenter={autoCenter}
                 onFilesSelected={handleFilesSelected}
                 onSelectEntry={setSelectedEntryId}
                 onRemoveEntry={handleRemoveEntry}
                 onClearAllEntries={handleClearAllEntries}
                 onEntryQtyChange={handleEntryQtyChange}
+                onDuplicateEntryQty={handleDuplicateEntryQty}
                 onEntryQtyModeChange={handleEntryQtyModeChange}
                 onAssumedDpiChange={handleAssumedDpiChange}
                 onSizeModeChange={handleSizeModeChange}
@@ -765,7 +845,7 @@ export default function App() {
                 onMarginChange={handleMarginChange}
                 onGapChange={handleGapChange}
                 onLayoutModeChange={setLayoutMode}
-                onCropMarksChange={setCropMarks}
+                onCropMarksChange={handleCropMarksChange}
                 onAutoCenterChange={setAutoCenter}
               />
             </div>
@@ -807,6 +887,7 @@ export default function App() {
           isDark={isDark}
           fileCount={entries.length}
           sourcesByFileId={sourcesByFileId}
+          fileTypesByFileId={fileTypesByFileId}
           items={layoutItems}
           mediaW={mediaW}
           mediaH={mediaH}
@@ -816,11 +897,12 @@ export default function App() {
           totalRequested={multiLayout.totalRequested}
           pngTransparent={pngTransparent}
           cropMarks={cropMarks}
+          allowCropMarksOnPng={allowCropMarksOnPng}
           zoom={zoom}
           stats={stats}
           onFitToOneSheet={handleFitToOneSheet}
           onToggleTransparent={() => setPngTransparent((prev) => !prev)}
-          onToggleCropMarks={() => setCropMarks((prev) => !prev)}
+          onToggleCropMarks={() => handleCropMarksChange(!cropMarks)}
           onZoomIn={handleZoomIn}
           onZoomOut={handleZoomOut}
           onZoomReset={handleZoomReset}

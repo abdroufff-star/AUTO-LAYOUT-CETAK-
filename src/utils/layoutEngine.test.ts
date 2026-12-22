@@ -6,6 +6,7 @@ import {
   calculateEffectiveDpi,
   calculatePrintCost,
   cmToPt,
+  computeDuplicateQty,
   computeLayoutStats,
   computeMultiLayoutStats,
   findFitToOneSheetScale,
@@ -14,6 +15,8 @@ import {
   generateSmartFilename,
   getFileBadgeLetter,
   sanitizeFilename,
+  shouldAutoDisableCropMarks,
+  shouldDrawCropMarksForItem,
 } from './layoutEngine';
 import { injectPngPhys300Dpi, parseJpegDpi, parsePngPhys } from './binaryMetadata';
 import {
@@ -426,4 +429,61 @@ test('calculateMultiFileLayout supports mixing exact qty files with a fill-remai
   assert.equal(afterFit.unplacedCount, 0);
   assert.equal(afterFit.totalPlaced, 20);
 });
+
+test('computeDuplicateQty doubles quantity cleanly and caps at maxQty', () => {
+  assert.equal(
+    computeDuplicateQty({ qtyMode: 'exact', currentQty: 10, placedCount: 10 }),
+    20
+  );
+  assert.equal(
+    computeDuplicateQty({ qtyMode: 'exact', currentQty: 1, placedCount: 1 }),
+    2
+  );
+  assert.equal(
+    computeDuplicateQty({ qtyMode: 'exact', currentQty: 250, placedCount: 50 }),
+    400
+  );
+  assert.equal(
+    computeDuplicateQty({ qtyMode: 'fill', currentQty: 10, placedCount: 12 }),
+    24
+  );
+  assert.equal(
+    computeDuplicateQty({ qtyMode: 'fill', currentQty: 10, placedCount: 0 }),
+    20
+  );
+});
+
+test('PNG files automatically disable crop marks unless manually overridden', () => {
+  assert.equal(shouldAutoDisableCropMarks([]), false);
+  assert.equal(shouldAutoDisableCropMarks(['png']), true);
+  assert.equal(shouldAutoDisableCropMarks(['png', 'png']), true);
+  assert.equal(shouldAutoDisableCropMarks(['jpeg']), false);
+  assert.equal(shouldAutoDisableCropMarks(['pdf']), false);
+  assert.equal(shouldAutoDisableCropMarks(['jpeg', 'png']), false);
+
+  // Mixed sheet: JPG gets crop marks, PNG skips automatically when allowCropMarksOnPng is false
+  assert.equal(
+    shouldDrawCropMarksForItem({ cropMarks: true, fileType: 'jpeg', allowCropMarksOnPng: false }),
+    true
+  );
+  assert.equal(
+    shouldDrawCropMarksForItem({ cropMarks: true, fileType: 'pdf', allowCropMarksOnPng: false }),
+    true
+  );
+  assert.equal(
+    shouldDrawCropMarksForItem({ cropMarks: true, fileType: 'png', allowCropMarksOnPng: false }),
+    false
+  );
+  // Manual override ON enables crop marks for PNG
+  assert.equal(
+    shouldDrawCropMarksForItem({ cropMarks: true, fileType: 'png', allowCropMarksOnPng: true }),
+    true
+  );
+  // Global OFF disables for all types
+  assert.equal(
+    shouldDrawCropMarksForItem({ cropMarks: false, fileType: 'jpeg', allowCropMarksOnPng: true }),
+    false
+  );
+});
+
 
