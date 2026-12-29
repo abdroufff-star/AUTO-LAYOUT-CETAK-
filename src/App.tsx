@@ -18,7 +18,12 @@ import {
   type SizeMode,
   type ToastMessage,
 } from './types/layout';
-import { exportPDFLossless, exportPNG300Dpi } from './utils/exporters';
+import {
+  exportPDFLossless,
+  exportPNG300Dpi,
+  exportSeparatePDFsZip,
+  exportSeparatePNGsZip,
+} from './utils/exporters';
 import { loadDesignFile } from './utils/fileProcessor';
 import {
   calculateEffectiveDpi,
@@ -787,12 +792,12 @@ export default function App() {
     );
   }, [entries, multiSheet.totalSheets, multiSheet.totalPlaced, mediaPresetLabel, mediaW, mediaH]);
 
-  const handleExportPDF = useCallback(async () => {
+  const handleExportPDFMerged = useCallback(async () => {
     if (entries.length === 0 || multiSheet.sheets.length === 0) return;
     setLoading({
       title:
         multiSheet.totalSheets > 1
-          ? `Menyusun PDF ${multiSheet.totalSheets} Lembar (1:1 Lossless)...`
+          ? `Menyusun 1 PDF Gabungan (${multiSheet.totalSheets} Halaman)...`
           : 'Menyusun PDF 1:1 Lossless...',
       desc:
         entries.length > 1
@@ -811,7 +816,7 @@ export default function App() {
       });
       showToast(
         multiSheet.totalSheets > 1
-          ? `PDF Lossless ${multiSheet.totalSheets} lembar "${savedName}" berhasil diunduh.`
+          ? `1 PDF gabungan (${multiSheet.totalSheets} halaman) "${savedName}" berhasil diunduh.`
           : `PDF Lossless "${savedName}" berhasil diunduh.`
       );
     } catch {
@@ -832,7 +837,55 @@ export default function App() {
     showToast,
   ]);
 
-  const handleExportPNG = useCallback(async () => {
+  const handleExportPDF = useCallback(async () => {
+    if (entries.length === 0 || multiSheet.sheets.length === 0) return;
+    if (multiSheet.totalSheets <= 1) {
+      await handleExportPDFMerged();
+      return;
+    }
+
+    setLoading({
+      title: `Menyiapkan ${multiSheet.totalSheets} File PDF Terpisah...`,
+      desc: `Menyusun Lembar 1 dari ${multiSheet.totalSheets} (isi ${multiSheet.maxPerSheet}/file · Lossless)`,
+    });
+    try {
+      const { zipName, fileCount } = await exportSeparatePDFsZip({
+        filesById,
+        sheets: multiSheet.sheets,
+        mediaW,
+        mediaH,
+        cropMarks,
+        allowCropMarksOnPng,
+        rawOutputName: outputFileName,
+        onProgress: (current, total) => {
+          setLoading({
+            title: `Menyiapkan ${total} File PDF Terpisah...`,
+            desc: `Menyusun Lembar ${current} dari ${total} (isi ${multiSheet.maxPerSheet}/file · Lossless)`,
+          });
+        },
+      });
+      showToast(`${fileCount} file PDF siap cetak berhasil diunduh dalam arsip "${zipName}".`);
+    } catch {
+      showToast('Gagal mengekspor arsip PDF terpisah. Pastikan file tidak terenkripsi.', 'error');
+    } finally {
+      setLoading(null);
+    }
+  }, [
+    entries.length,
+    filesById,
+    multiSheet.sheets,
+    multiSheet.totalSheets,
+    multiSheet.maxPerSheet,
+    mediaW,
+    mediaH,
+    cropMarks,
+    allowCropMarksOnPng,
+    outputFileName,
+    handleExportPDFMerged,
+    showToast,
+  ]);
+
+  const handleExportPNGSingle = useCallback(async () => {
     if (entries.length === 0 || layoutItems.length === 0) return;
     const bgModeText = pngTransparent ? 'Transparan (Alpha)' : 'Putih Solid';
     const sheetInfo =
@@ -879,6 +932,61 @@ export default function App() {
     multiSheet.totalSheets,
     stats.outPxW,
     stats.outPxH,
+    showToast,
+  ]);
+
+  const handleExportPNG = useCallback(async () => {
+    if (entries.length === 0 || multiSheet.sheets.length === 0) return;
+    if (multiSheet.totalSheets <= 1) {
+      await handleExportPNGSingle();
+      return;
+    }
+
+    const bgModeText = pngTransparent ? 'Transparan (Alpha)' : 'Putih Solid';
+    setLoading({
+      title: `Merender ${multiSheet.totalSheets} File PNG 300 DPI...`,
+      desc: `Memproses Lembar 1 dari ${multiSheet.totalSheets} (${bgModeText} · ${stats.outPxW} × ${stats.outPxH} px)`,
+    });
+    try {
+      const { zipName, fileCount } = await exportSeparatePNGsZip({
+        filesById,
+        sheets: multiSheet.sheets,
+        mediaW,
+        mediaH,
+        cropMarks,
+        allowCropMarksOnPng,
+        pngTransparent,
+        rawOutputName: outputFileName,
+        onProgress: (current, total) => {
+          setLoading({
+            title: `Merender ${total} File PNG 300 DPI...`,
+            desc: `Memproses Lembar ${current} dari ${total} (${bgModeText} · ${stats.outPxW} × ${stats.outPxH} px)`,
+          });
+        },
+      });
+      showToast(`${fileCount} file PNG 300 DPI berhasil diunduh dalam arsip "${zipName}".`);
+    } catch {
+      showToast(
+        'Gagal mengekspor arsip PNG 300 DPI (ukuran media terlalu besar untuk memori browser).',
+        'error'
+      );
+    } finally {
+      setLoading(null);
+    }
+  }, [
+    entries.length,
+    filesById,
+    multiSheet.sheets,
+    multiSheet.totalSheets,
+    mediaW,
+    mediaH,
+    cropMarks,
+    allowCropMarksOnPng,
+    pngTransparent,
+    outputFileName,
+    stats.outPxW,
+    stats.outPxH,
+    handleExportPNGSingle,
     showToast,
   ]);
 
@@ -981,6 +1089,7 @@ export default function App() {
                 pngTransparent={pngTransparent}
                 canExport={canExport}
                 totalSheets={multiSheet.totalSheets}
+                maxPerSheet={multiSheet.maxPerSheet}
                 activeSheetNumber={safeSheetIndex + 1}
                 onOutputFileNameChange={(val) => {
                   setUserEditedFilename(true);
@@ -989,7 +1098,9 @@ export default function App() {
                 onResetAutoName={handleResetAutoName}
                 onPngTransparentChange={setPngTransparent}
                 onExportPDF={handleExportPDF}
+                onExportPDFMerged={handleExportPDFMerged}
                 onExportPNG={handleExportPNG}
+                onExportPNGSingle={handleExportPNGSingle}
               />
             </div>
           </div>
@@ -1062,13 +1173,13 @@ export default function App() {
           aria-live="polite"
           className="fixed bottom-18 lg:bottom-5 right-4 left-4 sm:left-auto sm:right-5 z-50 flex justify-center sm:justify-end pointer-events-none"
         >
-          <div className="bg-slate-900 dark:bg-slate-800 text-white border border-slate-800 dark:border-slate-700 px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5 text-xs sm:text-sm font-medium max-w-sm">
+          <div className="bg-slate-900 dark:bg-slate-800 text-white border border-slate-800 dark:border-slate-700 px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5 text-xs sm:text-sm font-medium max-w-sm overflow-hidden">
             {toast.type === 'error' ? (
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" aria-hidden="true" />
             ) : (
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
             )}
-            <span>{toast.message}</span>
+            <span className="min-w-0 break-words [overflow-wrap:anywhere]">{toast.message}</span>
           </div>
         </div>
       )}

@@ -1,16 +1,19 @@
-import { FileDown, Grid2X2, ImageDown, Square } from 'lucide-react';
+import { FileDown, FolderArchive, Grid2X2, ImageDown, Square } from 'lucide-react';
 
 interface ExportPanelProps {
   outputFileName: string;
   pngTransparent: boolean;
   canExport: boolean;
   totalSheets: number;
+  maxPerSheet: number;
   activeSheetNumber: number;
   onOutputFileNameChange: (val: string) => void;
   onResetAutoName: () => void;
   onPngTransparentChange: (transparent: boolean) => void;
   onExportPDF: () => void;
+  onExportPDFMerged: () => void;
   onExportPNG: () => void;
+  onExportPNGSingle: () => void;
 }
 
 export function ExportPanel({
@@ -18,13 +21,18 @@ export function ExportPanel({
   pngTransparent,
   canExport,
   totalSheets,
+  maxPerSheet,
   activeSheetNumber,
   onOutputFileNameChange,
   onResetAutoName,
   onPngTransparentChange,
   onExportPDF,
+  onExportPDFMerged,
   onExportPNG,
+  onExportPNGSingle,
 }: ExportPanelProps) {
+  const isMultiSheet = totalSheets > 1;
+
   return (
     <section className="space-y-4" aria-labelledby="section-export-heading">
       <h2 id="section-export-heading" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -57,7 +65,7 @@ export function ExportPanel({
             aria-hidden="true"
             className="pr-3 pl-2 text-[11px] font-mono font-medium text-slate-500 dark:text-slate-400 select-none whitespace-nowrap shrink-0 border-l border-slate-200 dark:border-slate-800"
           >
-            .pdf / .png
+            {isMultiSheet ? '.zip / .pdf' : '.pdf / .png'}
           </span>
         </div>
       </div>
@@ -111,6 +119,22 @@ export function ExportPanel({
         </p>
       </div>
 
+      {isMultiSheet && (
+        <div
+          data-testid="batch-export-summary"
+          className="px-3 py-2.5 rounded-xl bg-brand-50/70 dark:bg-blue-950/40 border border-brand-200/80 dark:border-blue-800/70 flex items-start gap-2"
+        >
+          <FolderArchive className="w-4 h-4 text-brand-700 dark:text-blue-400 shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-snug">
+            Siap unduh langsung{' '}
+            <strong className="font-mono text-brand-700 dark:text-blue-300">
+              {totalSheets} file lembar
+            </strong>{' '}
+            (isi {maxPerSheet}/lembar) sekaligus dalam 1 klik (.zip).
+          </p>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-2.5 pt-1">
         <button
           type="button"
@@ -120,10 +144,11 @@ export function ExportPanel({
           className="w-full min-h-[48px] py-3 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
         >
           <FileDown className="w-4 h-4 shrink-0" aria-hidden="true" />
-          {totalSheets > 1
-            ? `Unduh PDF Semua ${totalSheets} Lembar (1:1 Lossless)`
+          {isMultiSheet
+            ? `Unduh ${totalSheets} File PDF (ZIP · Isi ${maxPerSheet}/File)`
             : 'Unduh PDF Siap Cetak (1:1 Lossless)'}
         </button>
+
         <button
           type="button"
           data-testid="export-png-btn"
@@ -132,12 +157,35 @@ export function ExportPanel({
           className="w-full min-h-[48px] py-3 px-4 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 active:bg-slate-100 text-slate-800 dark:text-slate-100 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
         >
           <ImageDown className="w-4 h-4 text-brand-700 dark:text-blue-400 shrink-0" aria-hidden="true" />
-          {totalSheets > 1
-            ? `Unduh PNG Lembar ${activeSheetNumber}/${totalSheets} (300 DPI)`
+          {isMultiSheet
+            ? `Unduh ${totalSheets} File PNG 300 DPI (ZIP)`
             : pngTransparent
               ? 'Unduh PNG 300 DPI (Transparan)'
               : 'Unduh PNG 300 DPI (Putih Solid)'}
         </button>
+
+        {isMultiSheet && (
+          <div className="grid grid-cols-2 gap-2 pt-0.5">
+            <button
+              type="button"
+              data-testid="export-pdf-merged-btn"
+              disabled={!canExport}
+              onClick={onExportPDFMerged}
+              className="min-h-[38px] px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-300 transition-colors disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              1 PDF Gabungan ({totalSheets} Hal)
+            </button>
+            <button
+              type="button"
+              data-testid="export-png-single-btn"
+              disabled={!canExport}
+              onClick={onExportPNGSingle}
+              className="min-h-[38px] px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-300 transition-colors disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              PNG Lembar {activeSheetNumber} saja
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );

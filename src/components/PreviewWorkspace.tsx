@@ -315,9 +315,9 @@ export function PreviewWorkspace({
             <div className="flex items-center gap-2 min-w-0">
               <Layers className="w-4 h-4 text-brand-700 dark:text-blue-400 shrink-0" aria-hidden="true" />
               <p className="text-xs text-slate-800 dark:text-slate-200 leading-snug">
-                Otomatis dibagi ke{' '}
+                Otomatis jadi{' '}
                 <strong className="font-mono text-brand-700 dark:text-blue-300">
-                  {totalSheets} lembar
+                  {totalSheets} file lembar
                 </strong>{' '}
                 ({totalPlacedAllSheets} pcs masuk semua · isi {maxPerSheet}/lembar)
               </p>

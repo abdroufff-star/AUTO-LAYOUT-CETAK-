@@ -21,6 +21,8 @@ import {
   shouldDrawCropMarksForItem,
 } from './layoutEngine';
 import { injectPngPhys300Dpi, parseJpegDpi, parsePngPhys } from './binaryMetadata';
+import JSZip from 'jszip';
+import { PDFDocument } from 'pdf-lib';
 import {
   buildPresetShortTag,
   createSavedMediaPreset,
@@ -28,6 +30,7 @@ import {
   parseSavedMediaPresets,
   upsertSavedMediaPreset,
 } from './mediaPresets';
+import { buildSeparatePDFsZipBytes, buildSheetFilename } from './pdfBatchBuilder';
 
 test('fitCount calculates exact item counts with floating-point tolerance', () => {
   assert.equal(fitCount(31, 10, 0), 3);
@@ -598,6 +601,92 @@ test('computeDefaultBatchQty chooses 1 pcs for A4/large batches and 10 pcs for s
     }),
     10
   );
+});
+
+test('buildSeparatePDFsZipBytes turns 10 A4 files on 31x47 cm into 5 separate valid 1-page PDFs (2 designs each) in 1 ZIP', async () => {
+  assert.equal(
+    buildSheetFilename({ rawOutputName: 'ARUNIKA_Batch', sheetIndex: 0, totalSheets: 1, ext: 'pdf' }),
+    'ARUNIKA_Batch.pdf'
+  );
+  assert.equal(
+    buildSheetFilename({ rawOutputName: 'ARUNIKA_Batch', sheetIndex: 0, totalSheets: 5, ext: 'pdf' }),
+    'ARUNIKA_Batch_Lembar01.pdf'
+  );
+  assert.equal(
+    buildSheetFilename({ rawOutputName: 'ARUNIKA_Batch', sheetIndex: 4, totalSheets: 5, ext: 'png' }),
+    'ARUNIKA_Batch_Lembar05.png'
+  );
+
+  const files = Array.from({ length: 10 }, (_, i) => ({
+    id: `a4_${i + 1}`,
+    w: 21,
+    h: 29.7,
+    qtyMode: 'exact' as const,
+    qty: 1,
+  }));
+
+  const multi = calculateMultiSheetLayout({
+    mediaW: 31,
+    mediaH: 47,
+    margin: 0,
+    gap: 0,
+    mode: 'auto',
+    autoCenter: true,
+    files,
+  });
+
+  assert.equal(multi.totalSheets, 5);
+  assert.equal(multi.maxPerSheet, 2);
+  assert.equal(multi.totalPlaced, 10);
+  for (const sheet of multi.sheets) {
+    assert.equal(sheet.items.length, 2);
+  }
+
+  // Create 10 lightweight valid 1-page A4 PDFs with real vector content
+  const filesById = new Map<string, { fileType: 'pdf'; originalBytes: Uint8Array }>();
+  for (const f of files) {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([cmToPt(21), cmToPt(29.7)]);
+    page.drawRectangle({ x: 10, y: 10, width: 100, height: 100 });
+    const bytes = await doc.save();
+    filesById.set(f.id, { fileType: 'pdf', originalBytes: bytes });
+  }
+
+  const { zipBytes, zipName, fileNames } = await buildSeparatePDFsZipBytes({
+    filesById,
+    sheets: multi.sheets,
+    mediaW: 31,
+    mediaH: 47,
+    cropMarks: true,
+    allowCropMarksOnPng: false,
+    rawOutputName: 'Order_A4_10File',
+  });
+
+  assert.equal(zipName, 'Order_A4_10File_5File_PDF.zip');
+  assert.deepEqual(fileNames, [
+    'Order_A4_10File_Lembar01.pdf',
+    'Order_A4_10File_Lembar02.pdf',
+    'Order_A4_10File_Lembar03.pdf',
+    'Order_A4_10File_Lembar04.pdf',
+    'Order_A4_10File_Lembar05.pdf',
+  ]);
+
+  const zip = await JSZip.loadAsync(zipBytes);
+  const entryKeys = Object.keys(zip.files).sort();
+  assert.equal(entryKeys.length, 5);
+
+  const expectedW = cmToPt(31);
+  const expectedH = cmToPt(47);
+  for (const name of fileNames) {
+    const entry = zip.file(name);
+    assert.ok(entry, `ZIP should contain ${name}`);
+    const pdfBuf = await entry.async('uint8array');
+    const loadedPdf = await PDFDocument.load(pdfBuf);
+    assert.equal(loadedPdf.getPageCount(), 1, `${name} should be a 1-page sheet PDF`);
+    const page = loadedPdf.getPage(0);
+    assert.ok(Math.abs(page.getWidth() - expectedW) < 0.05);
+    assert.ok(Math.abs(page.getHeight() - expectedH) < 0.05);
+  }
 });
 
 
