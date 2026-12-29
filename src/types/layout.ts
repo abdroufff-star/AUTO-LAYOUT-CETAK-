@@ -92,6 +92,24 @@ export interface MultiLayoutResult {
   requestedByFile: Record<string, number>;
 }
 
+export interface SheetLayout {
+  sheetIndex: number;
+  items: PlacedLayoutItem[];
+  placedByFile: Record<string, number>;
+}
+
+export interface MultiSheetLayoutResult {
+  sheets: SheetLayout[];
+  totalSheets: number;
+  totalRequested: number;
+  totalPlaced: number;
+  unplacedCount: number;
+  placedByFile: Record<string, number>;
+  requestedByFile: Record<string, number>;
+  sheetIndicesByFile: Record<string, number[]>;
+  maxPerSheet: number;
+}
+
 export interface EffectiveDpiStatus {
   label: string;
   tone: 'emerald' | 'amber' | 'rose';

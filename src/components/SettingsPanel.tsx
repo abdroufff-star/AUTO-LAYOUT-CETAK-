@@ -33,6 +33,8 @@ interface SettingsPanelProps {
   entries: DesignFileEntry[];
   selectedEntryId: string | null;
   placedByFile: Record<string, number>;
+  sheetIndicesByFile: Record<string, number[]>;
+  totalSheets: number;
   activeDimensionsByFile: Record<string, { w: number; h: number }>;
   selectedEffectiveDpi: EffectiveDpiStatus | null;
   mediaPreset: string;
@@ -50,6 +52,7 @@ interface SettingsPanelProps {
   onRemoveEntry: (id: string) => void;
   onClearAllEntries: () => void;
   onEntryQtyChange: (id: string, qty: number) => void;
+  onSetAllQty: (qty: number) => void;
   onDuplicateEntryQty: (id: string) => void;
   onEntryQtyModeChange: (id: string, mode: QtyMode) => void;
   onAssumedDpiChange: (id: string, dpi: number) => void;
@@ -75,6 +78,8 @@ export function SettingsPanel({
   entries,
   selectedEntryId,
   placedByFile,
+  sheetIndicesByFile,
+  totalSheets,
   activeDimensionsByFile,
   selectedEffectiveDpi,
   mediaPreset,
@@ -92,6 +97,7 @@ export function SettingsPanel({
   onRemoveEntry,
   onClearAllEntries,
   onEntryQtyChange,
+  onSetAllQty,
   onDuplicateEntryQty,
   onEntryQtyModeChange,
   onAssumedDpiChange,
@@ -225,7 +231,7 @@ export function SettingsPanel({
               atau seret banyak file ke sini
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              PDF · PNG · JPG — bisa campur banyak file dalam 1 lembar
+              PDF · PNG · JPG — otomatis tersusun ke 1 atau banyak lembar media
             </p>
           </button>
         ) : (
@@ -245,11 +251,32 @@ export function SettingsPanel({
               isDragging ? 'ring-2 ring-brand-500 bg-brand-50/30 dark:bg-blue-950/25 p-1.5' : ''
             }`}
           >
+            {entries.length > 1 && (
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+                <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                  Atur semua qty:
+                </span>
+                <div className="flex items-center gap-1">
+                  {[1, 5, 10].map((presetQty) => (
+                    <button
+                      key={presetQty}
+                      type="button"
+                      data-testid={`batch-qty-${presetQty}-btn`}
+                      onClick={() => onSetAllQty(presetQty)}
+                      className="h-6 px-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-brand-50 dark:hover:bg-blue-950/50 hover:border-brand-400 dark:hover:border-blue-600 text-[11px] font-mono font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                    >
+                      {presetQty} pcs
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div
               data-testid="design-file-list"
               className={
                 entries.length > 4
-                  ? 'space-y-2 max-h-[420px] overflow-y-auto pr-1'
+                  ? 'space-y-2 max-h-[380px] overflow-y-auto pr-1'
                   : 'space-y-2'
               }
             >
@@ -258,6 +285,13 @@ export function SettingsPanel({
                 const letter = getFileBadgeLetter(idx);
                 const accent = getFileAccentColor(idx);
                 const placed = placedByFile[entry.id] ?? 0;
+                const fileSheets = sheetIndicesByFile[entry.id] ?? [];
+                const sheetLabel =
+                  totalSheets > 1 && fileSheets.length > 0
+                    ? fileSheets.length === 1
+                      ? ` · Lembar ${fileSheets[0] + 1}`
+                      : ` · Lembar ${fileSheets[0] + 1}–${fileSheets[fileSheets.length - 1] + 1}`
+                    : '';
                 const dims = activeDimensionsByFile[entry.id] ?? {
                   w: entry.file.origW,
                   h: entry.file.origH,
@@ -317,10 +351,10 @@ export function SettingsPanel({
                             }`}
                           >
                             {entry.qtyMode === 'fill'
-                              ? `${placed} pcs masuk · Auto Penuh`
+                              ? `${placed} pcs masuk · Auto Penuh${sheetLabel}`
                               : isShort
                                 ? `${placed}/${entry.qty} masuk (${entry.qty - placed} belum muat)`
-                                : `${placed}/${entry.qty} pcs masuk`}
+                                : `${placed}/${entry.qty} pcs masuk${sheetLabel}`}
                           </p>
                         </div>
                       </button>
@@ -447,7 +481,7 @@ export function SettingsPanel({
               className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/30 hover:border-brand-500 dark:hover:border-blue-500 hover:bg-brand-50/30 dark:hover:bg-blue-950/25 text-xs font-semibold text-brand-700 dark:text-blue-400 inline-flex items-center justify-center gap-1.5 transition-colors"
             >
               <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
-              Tambah File Lain ke 1 Lembar (Campur / Acak)
+              Tambah File Lain (Auto Multi-Lembar / Campur)
             </button>
           </div>
         )}

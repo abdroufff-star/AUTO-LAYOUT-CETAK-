@@ -3,6 +3,7 @@ import { FileDown, ImageDown, LayoutGrid, Moon, Sun } from 'lucide-react';
 interface AppHeaderProps {
   isDark: boolean;
   canExport: boolean;
+  totalSheets: number;
   onToggleDark: () => void;
   onExportPDF: () => void;
   onExportPNG: () => void;
@@ -11,6 +12,7 @@ interface AppHeaderProps {
 export function AppHeader({
   isDark,
   canExport,
+  totalSheets,
   onToggleDark,
   onExportPDF,
   onExportPNG,
@@ -77,7 +79,7 @@ export function AppHeader({
               className="min-h-[40px] px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
             >
               <FileDown className="w-4 h-4" aria-hidden="true" />
-              PDF 1:1
+              {totalSheets > 1 ? `PDF (${totalSheets} Hal)` : 'PDF 1:1'}
             </button>
           </div>
         </div>

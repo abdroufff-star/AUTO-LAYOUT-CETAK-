@@ -22,8 +22,9 @@ import { exportPDFLossless, exportPNG300Dpi } from './utils/exporters';
 import { loadDesignFile } from './utils/fileProcessor';
 import {
   calculateEffectiveDpi,
-  calculateMultiFileLayout,
+  calculateMultiSheetLayout,
   calculatePrintCost,
+  computeDefaultBatchQty,
   computeDuplicateQty,
   computeMultiLayoutStats,
   findFitToOneSheetScale,
@@ -77,6 +78,7 @@ export default function App() {
   // Multi-file design queue & selected file for size inspection/editing
   const [entries, setEntries] = useState<DesignFileEntry[]>([]);
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
+  const [activeSheetIndex, setActiveSheetIndex] = useState<number>(0);
 
   // Print cost estimator state
   const [sheetCountInput, setSheetCountInput] = useState<string>('1');
@@ -162,9 +164,9 @@ export default function App() {
     [entries, activeDimensionsByFile]
   );
 
-  const multiLayout = useMemo(
+  const multiSheet = useMemo(
     () =>
-      calculateMultiFileLayout({
+      calculateMultiSheetLayout({
         mediaW,
         mediaH,
         margin,
@@ -176,7 +178,26 @@ export default function App() {
     [mediaW, mediaH, margin, gap, packSpecs, layoutMode, autoCenter]
   );
 
-  const layoutItems = multiLayout.items;
+  const safeSheetIndex =
+    multiSheet.totalSheets > 0
+      ? Math.min(activeSheetIndex, multiSheet.totalSheets - 1)
+      : 0;
+
+  useEffect(() => {
+    if (activeSheetIndex !== safeSheetIndex) {
+      setActiveSheetIndex(safeSheetIndex);
+    }
+  }, [activeSheetIndex, safeSheetIndex]);
+
+  // Automatically sync cost calculator sheet count when layout spans multiple sheets
+  useEffect(() => {
+    if (entries.length > 0 && multiSheet.totalSheets >= 1) {
+      setSheetCountInput(String(multiSheet.totalSheets));
+    }
+  }, [entries.length, multiSheet.totalSheets]);
+
+  const activeSheet = multiSheet.sheets[safeSheetIndex] ?? null;
+  const layoutItems = activeSheet?.items ?? [];
 
   const stats = useMemo(
     () =>
@@ -237,6 +258,12 @@ export default function App() {
     if (entries.length === 0) {
       return { title: '—', subtitle: 'Belum ada file' };
     }
+    if (multiSheet.totalSheets > 1) {
+      return {
+        title: `${multiSheet.totalSheets} Lembar`,
+        subtitle: `Lembar ${safeSheetIndex + 1}/${multiSheet.totalSheets} · ${entries.length} file`,
+      };
+    }
     if (entries.length === 1) {
       const only = entries[0];
       const dims = activeDimensionsByFile[only.id] ?? {
@@ -248,15 +275,22 @@ export default function App() {
         subtitle: only.sizeMode === 'original' ? 'Mode: Ukuran Asli (1:1)' : 'Mode: Ukuran Custom',
       };
     }
-    const exactRequested = multiLayout.totalRequested;
+    const exactRequested = multiSheet.totalRequested;
     return {
       title: `${entries.length} File Campuran`,
       subtitle:
         exactRequested > 0
-          ? `Target ${exactRequested} pcs · ${multiLayout.totalPlaced} pcs masuk`
-          : `${multiLayout.totalPlaced} pcs di 1 lembar`,
+          ? `Target ${exactRequested} pcs · ${multiSheet.totalPlaced} pcs masuk`
+          : `${multiSheet.totalPlaced} pcs di 1 lembar`,
     };
-  }, [entries, activeDimensionsByFile, multiLayout.totalRequested, multiLayout.totalPlaced]);
+  }, [
+    entries,
+    activeDimensionsByFile,
+    multiSheet.totalSheets,
+    multiSheet.totalRequested,
+    multiSheet.totalPlaced,
+    safeSheetIndex,
+  ]);
 
   const costEstimate = useMemo(() => {
     const parsedSheets = parseInt(sheetCountInput, 10);
@@ -265,8 +299,16 @@ export default function App() {
       sheetCount: Number.isNaN(parsedSheets) ? 0 : parsedSheets,
       pricePerSheet: Number.isNaN(parsedPrice) ? 0 : parsedPrice,
       itemsPerSheet: layoutItems.length,
+      multiSheetSetSheets: multiSheet.totalSheets,
+      multiSheetSetPcs: multiSheet.totalPlaced,
     });
-  }, [sheetCountInput, pricePerSheetInput, layoutItems.length]);
+  }, [
+    sheetCountInput,
+    pricePerSheetInput,
+    layoutItems.length,
+    multiSheet.totalSheets,
+    multiSheet.totalPlaced,
+  ]);
 
   const handleStepSheets = useCallback((delta: number) => {
     setSheetCountInput((prev) => {
@@ -283,16 +325,25 @@ export default function App() {
         generateSmartFilename({
           baseName: entries[0]?.file.baseName ?? '',
           fileCount: entries.length,
+          totalSheets: multiSheet.totalSheets,
           mediaPresetLabel,
           mediaW,
           mediaH,
-          pcs: layoutItems.length,
+          pcs: multiSheet.totalPlaced,
         })
       );
     }
-  }, [userEditedFilename, entries, mediaPresetLabel, mediaW, mediaH, layoutItems.length]);
+  }, [
+    userEditedFilename,
+    entries,
+    multiSheet.totalSheets,
+    multiSheet.totalPlaced,
+    mediaPresetLabel,
+    mediaW,
+    mediaH,
+  ]);
 
-  const canExport = entries.length > 0 && layoutItems.length > 0;
+  const canExport = entries.length > 0 && multiSheet.totalPlaced > 0;
 
   const handleFilesSelected = useCallback(
     async (selectedFiles: File[]) => {
@@ -339,20 +390,34 @@ export default function App() {
 
         const prevEntries = entries;
         const isSingleFirstFile = prevEntries.length === 0 && loadedEntries.length === 1;
+        const defaultBatchQty = computeDefaultBatchQty({
+          newFiles: loadedEntries.map((e) => ({ w: e.file.origW, h: e.file.origH })),
+          mediaW,
+          mediaH,
+          margin,
+          existingCount: prevEntries.length,
+        });
+
         let nextEntries: DesignFileEntry[];
         if (isSingleFirstFile) {
           nextEntries = [{ ...loadedEntries[0], qtyMode: 'fill', qty: 10 }];
         } else {
-          // When combining multiple files in 1 sheet, switch a lone auto-fill file to 10 pcs exact
+          // When combining multiple files, convert a lone auto-fill file using the smart default qty
           const normalizedPrev: DesignFileEntry[] =
             prevEntries.length === 1 && prevEntries[0].qtyMode === 'fill'
-              ? [{ ...prevEntries[0], qtyMode: 'exact', qty: 10 }]
+              ? [{ ...prevEntries[0], qtyMode: 'exact', qty: defaultBatchQty }]
               : prevEntries;
-          nextEntries = [...normalizedPrev, ...loadedEntries];
+          const normalizedNew: DesignFileEntry[] = loadedEntries.map((e) => ({
+            ...e,
+            qtyMode: 'exact',
+            qty: defaultBatchQty,
+          }));
+          nextEntries = [...normalizedPrev, ...normalizedNew];
         }
 
         setEntries(nextEntries);
         setSelectedEntryId(loadedEntries[0].id);
+        setActiveSheetIndex(0);
         setUserEditedFilename(false);
 
         const nextFileTypes = nextEntries.map((e) => e.file.fileType);
@@ -378,19 +443,30 @@ export default function App() {
           );
         } else if (failedCount > 0) {
           showToast(
-            `${loadedEntries.length} file dimuat ke lembar (${failedCount} file dilewati karena format tidak valid).`,
+            `${loadedEntries.length} file dimuat ke media (${failedCount} file dilewati karena format tidak valid).`,
             'error'
           );
         } else {
           showToast(
-            `${loadedEntries.length} file ditambahkan ke 1 lembar cetak (masing-masing 10 pcs)${pngAutoNote}.`
+            `${loadedEntries.length} file masuk otomatis (masing-masing ${defaultBatchQty} pcs)${pngAutoNote}.`
           );
         }
       } finally {
         setLoading(null);
       }
     },
-    [entries, allowCropMarksOnPng, showToast]
+    [entries, mediaW, mediaH, margin, allowCropMarksOnPng, showToast]
+  );
+
+  const handleSelectEntry = useCallback(
+    (id: string) => {
+      setSelectedEntryId(id);
+      const sheetIndices = multiSheet.sheetIndicesByFile[id];
+      if (sheetIndices && sheetIndices.length > 0) {
+        setActiveSheetIndex(sheetIndices[0]);
+      }
+    },
+    [multiSheet.sheetIndicesByFile]
   );
 
   const handleRemoveEntry = useCallback(
@@ -406,6 +482,8 @@ export default function App() {
       setUserEditedFilename(false);
 
       if (next.length === 0) {
+        setActiveSheetIndex(0);
+        setSheetCountInput('1');
         setCropMarks(true);
         setAllowCropMarksOnPng(false);
       } else if (
@@ -429,6 +507,8 @@ export default function App() {
       return [];
     });
     setSelectedEntryId(null);
+    setActiveSheetIndex(0);
+    setSheetCountInput('1');
     setUserEditedFilename(false);
     setCropMarks(true);
     setAllowCropMarksOnPng(false);
@@ -441,6 +521,15 @@ export default function App() {
     );
   }, []);
 
+  const handleSetAllQty = useCallback(
+    (qty: number) => {
+      const clamped = Math.max(1, Math.min(400, qty));
+      setEntries((prev) => prev.map((e) => ({ ...e, qtyMode: 'exact', qty: clamped })));
+      showToast(`Jumlah semua file diatur ke ${clamped} pcs.`);
+    },
+    [showToast]
+  );
+
   const handleDuplicateEntryQty = useCallback(
     (id: string) => {
       setEntries((prev) =>
@@ -449,14 +538,14 @@ export default function App() {
           const nextQty = computeDuplicateQty({
             qtyMode: e.qtyMode,
             currentQty: e.qty,
-            placedCount: multiLayout.placedByFile[id] ?? 0,
+            placedCount: multiSheet.placedByFile[id] ?? 0,
             maxQty: 400,
           });
           return { ...e, qtyMode: 'exact', qty: nextQty };
         })
       );
     },
-    [multiLayout.placedByFile]
+    [multiSheet.placedByFile]
   );
 
   const handleEntryQtyModeChange = useCallback((id: string, mode: QtyMode) => {
@@ -689,34 +778,42 @@ export default function App() {
       generateSmartFilename({
         baseName: entries[0]?.file.baseName ?? '',
         fileCount: entries.length,
+        totalSheets: multiSheet.totalSheets,
         mediaPresetLabel,
         mediaW,
         mediaH,
-        pcs: layoutItems.length,
+        pcs: multiSheet.totalPlaced,
       })
     );
-  }, [entries, mediaPresetLabel, mediaW, mediaH, layoutItems.length]);
+  }, [entries, multiSheet.totalSheets, multiSheet.totalPlaced, mediaPresetLabel, mediaW, mediaH]);
 
   const handleExportPDF = useCallback(async () => {
-    if (entries.length === 0 || layoutItems.length === 0) return;
+    if (entries.length === 0 || multiSheet.sheets.length === 0) return;
     setLoading({
-      title: 'Menyusun PDF 1:1 Lossless...',
+      title:
+        multiSheet.totalSheets > 1
+          ? `Menyusun PDF ${multiSheet.totalSheets} Lembar (1:1 Lossless)...`
+          : 'Menyusun PDF 1:1 Lossless...',
       desc:
         entries.length > 1
-          ? `Menyematkan ${entries.length} file asli ke dalam 1 lembar PDF tanpa rasterisasi`
+          ? `Menyematkan ${entries.length} file asli ke dalam ${multiSheet.totalSheets} halaman PDF tanpa rasterisasi`
           : `Menyematkan data ${entries[0].file.fileType.toUpperCase()} asli tanpa rasterisasi`,
     });
     try {
       const savedName = await exportPDFLossless({
         filesById,
-        items: layoutItems,
+        sheets: multiSheet.sheets,
         mediaW,
         mediaH,
         cropMarks,
         allowCropMarksOnPng,
         rawOutputName: outputFileName,
       });
-      showToast(`PDF Lossless "${savedName}" berhasil diunduh.`);
+      showToast(
+        multiSheet.totalSheets > 1
+          ? `PDF Lossless ${multiSheet.totalSheets} lembar "${savedName}" berhasil diunduh.`
+          : `PDF Lossless "${savedName}" berhasil diunduh.`
+      );
     } catch {
       showToast('Gagal mengekspor PDF. Pastikan file tidak terenkripsi.', 'error');
     } finally {
@@ -725,7 +822,8 @@ export default function App() {
   }, [
     entries,
     filesById,
-    layoutItems,
+    multiSheet.sheets,
+    multiSheet.totalSheets,
     mediaW,
     mediaH,
     cropMarks,
@@ -737,8 +835,12 @@ export default function App() {
   const handleExportPNG = useCallback(async () => {
     if (entries.length === 0 || layoutItems.length === 0) return;
     const bgModeText = pngTransparent ? 'Transparan (Alpha)' : 'Putih Solid';
+    const sheetInfo =
+      multiSheet.totalSheets > 1
+        ? ` Lembar ${safeSheetIndex + 1}/${multiSheet.totalSheets}`
+        : '';
     setLoading({
-      title: `Merender PNG 300 DPI (${bgModeText})...`,
+      title: `Merender PNG 300 DPI${sheetInfo} (${bgModeText})...`,
       desc: `${stats.outPxW} × ${stats.outPxH} px + Injeksi Metadata pHYs`,
     });
     try {
@@ -751,8 +853,10 @@ export default function App() {
         allowCropMarksOnPng,
         pngTransparent,
         rawOutputName: outputFileName,
+        sheetNumber: safeSheetIndex + 1,
+        totalSheets: multiSheet.totalSheets,
       });
-      showToast(`PNG 300 DPI (${bgModeText}) "${savedName}" berhasil diunduh.`);
+      showToast(`PNG 300 DPI${sheetInfo} (${bgModeText}) "${savedName}" berhasil diunduh.`);
     } catch {
       showToast(
         'Gagal mengekspor PNG 300 DPI (ukuran media terlalu besar untuk memori browser).',
@@ -771,6 +875,8 @@ export default function App() {
     allowCropMarksOnPng,
     pngTransparent,
     outputFileName,
+    safeSheetIndex,
+    multiSheet.totalSheets,
     stats.outPxW,
     stats.outPxH,
     showToast,
@@ -793,6 +899,7 @@ export default function App() {
       <AppHeader
         isDark={isDark}
         canExport={canExport}
+        totalSheets={multiSheet.totalSheets}
         onToggleDark={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
         onExportPDF={handleExportPDF}
         onExportPNG={handleExportPNG}
@@ -810,7 +917,9 @@ export default function App() {
               <SettingsPanel
                 entries={entries}
                 selectedEntryId={selectedEntry?.id ?? null}
-                placedByFile={multiLayout.placedByFile}
+                placedByFile={multiSheet.placedByFile}
+                sheetIndicesByFile={multiSheet.sheetIndicesByFile}
+                totalSheets={multiSheet.totalSheets}
                 activeDimensionsByFile={activeDimensionsByFile}
                 selectedEffectiveDpi={selectedEffectiveDpi}
                 mediaPreset={mediaPreset}
@@ -824,10 +933,11 @@ export default function App() {
                 allowCropMarksOnPng={allowCropMarksOnPng}
                 autoCenter={autoCenter}
                 onFilesSelected={handleFilesSelected}
-                onSelectEntry={setSelectedEntryId}
+                onSelectEntry={handleSelectEntry}
                 onRemoveEntry={handleRemoveEntry}
                 onClearAllEntries={handleClearAllEntries}
                 onEntryQtyChange={handleEntryQtyChange}
+                onSetAllQty={handleSetAllQty}
                 onDuplicateEntryQty={handleDuplicateEntryQty}
                 onEntryQtyModeChange={handleEntryQtyModeChange}
                 onAssumedDpiChange={handleAssumedDpiChange}
@@ -857,6 +967,7 @@ export default function App() {
                 sheetCountInput={sheetCountInput}
                 pricePerSheetInput={pricePerSheetInput}
                 itemsPerSheet={layoutItems.length}
+                totalLayoutSheets={multiSheet.totalSheets}
                 estimate={costEstimate}
                 onSheetCountChange={setSheetCountInput}
                 onPricePerSheetChange={setPricePerSheetInput}
@@ -869,6 +980,8 @@ export default function App() {
                 outputFileName={outputFileName}
                 pngTransparent={pngTransparent}
                 canExport={canExport}
+                totalSheets={multiSheet.totalSheets}
+                activeSheetNumber={safeSheetIndex + 1}
                 onOutputFileNameChange={(val) => {
                   setUserEditedFilename(true);
                   setOutputFileName(val);
@@ -888,18 +1001,23 @@ export default function App() {
           fileCount={entries.length}
           sourcesByFileId={sourcesByFileId}
           fileTypesByFileId={fileTypesByFileId}
+          sheets={multiSheet.sheets}
+          activeSheetIndex={safeSheetIndex}
+          totalPlacedAllSheets={multiSheet.totalPlaced}
+          maxPerSheet={multiSheet.maxPerSheet}
           items={layoutItems}
           mediaW={mediaW}
           mediaH={mediaH}
           margin={margin}
           activeFileSummary={activeFileSummary}
-          unplacedCount={multiLayout.unplacedCount}
-          totalRequested={multiLayout.totalRequested}
+          unplacedCount={multiSheet.unplacedCount}
+          totalRequested={multiSheet.totalRequested}
           pngTransparent={pngTransparent}
           cropMarks={cropMarks}
           allowCropMarksOnPng={allowCropMarksOnPng}
           zoom={zoom}
           stats={stats}
+          onSelectSheet={setActiveSheetIndex}
           onFitToOneSheet={handleFitToOneSheet}
           onToggleTransparent={() => setPngTransparent((prev) => !prev)}
           onToggleCropMarks={() => handleCropMarksChange(!cropMarks)}
@@ -911,7 +1029,7 @@ export default function App() {
 
       <MobileBottomNav
         activeTab={mobileTab}
-        itemCount={stats.count}
+        itemCount={multiSheet.totalPlaced}
         onSelectTab={setMobileTab}
       />
 

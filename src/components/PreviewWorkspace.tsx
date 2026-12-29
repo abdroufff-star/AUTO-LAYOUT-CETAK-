@@ -2,13 +2,16 @@ import { useEffect, useRef } from 'react';
 import {
   AlertOctagon,
   AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
   Grid2X2,
+  Layers,
   Maximize2,
   Scissors,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { PlacedLayoutItem } from '../types/layout';
+import type { PlacedLayoutItem, SheetLayout } from '../types/layout';
 import { createCheckerboardPattern, renderItemsToContext } from '../utils/fileProcessor';
 
 interface PreviewWorkspaceProps {
@@ -17,6 +20,10 @@ interface PreviewWorkspaceProps {
   fileCount: number;
   sourcesByFileId: Map<string, HTMLCanvasElement>;
   fileTypesByFileId: Map<string, 'pdf' | 'png' | 'jpeg'>;
+  sheets: SheetLayout[];
+  activeSheetIndex: number;
+  totalPlacedAllSheets: number;
+  maxPerSheet: number;
   items: PlacedLayoutItem[];
   mediaW: number;
   mediaH: number;
@@ -38,6 +45,7 @@ interface PreviewWorkspaceProps {
     outPxW: number;
     outPxH: number;
   };
+  onSelectSheet: (sheetIdx: number) => void;
   onFitToOneSheet: () => void;
   onToggleTransparent: () => void;
   onToggleCropMarks: () => void;
@@ -52,6 +60,10 @@ export function PreviewWorkspace({
   fileCount,
   sourcesByFileId,
   fileTypesByFileId,
+  sheets,
+  activeSheetIndex,
+  totalPlacedAllSheets,
+  maxPerSheet,
   items,
   mediaW,
   mediaH,
@@ -64,6 +76,7 @@ export function PreviewWorkspace({
   allowCropMarksOnPng,
   zoom,
   stats,
+  onSelectSheet,
   onFitToOneSheet,
   onToggleTransparent,
   onToggleCropMarks,
@@ -213,8 +226,9 @@ export function PreviewWorkspace({
     zoom,
   ]);
 
-  const isOversize = fileCount > 0 && stats.count === 0;
-  const hasPartialOverflow = fileCount > 0 && stats.count > 0 && unplacedCount > 0;
+  const totalSheets = sheets.length;
+  const isOversize = fileCount > 0 && totalPlacedAllSheets === 0;
+  const hasPartialOverflow = fileCount > 0 && totalPlacedAllSheets > 0 && unplacedCount > 0;
 
   return (
     <section
@@ -225,23 +239,29 @@ export function PreviewWorkspace({
       <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 py-3 shrink-0 space-y-2.5 transition-colors">
         <div className="grid grid-cols-2 xl:grid-cols-4 divide-x divide-slate-200/80 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50/50 dark:bg-slate-950/60 overflow-hidden">
           <div className="px-3.5 py-2.5 bg-brand-50/60 dark:bg-blue-950/35">
-            <p className="text-xs font-medium text-brand-700 dark:text-blue-300">Total Muat</p>
+            <p className="text-xs font-medium text-brand-700 dark:text-blue-300">
+              {totalSheets > 1 ? 'Total Masuk (Semua Lembar)' : 'Total Muat'}
+            </p>
             <div className="flex items-baseline gap-1 mt-0.5">
               <span
                 data-testid="stat-total"
                 className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-brand-700 dark:text-blue-300"
               >
-                {stats.count}
+                {totalPlacedAllSheets}
               </span>
               <span className="text-xs font-semibold text-brand-600 dark:text-blue-400">pcs</span>
             </div>
             <p data-testid="stat-breakdown" className="text-xs text-brand-700/80 dark:text-blue-300/80 truncate">
-              {stats.breakdown}
+              {totalSheets > 1
+                ? `${totalSheets} lembar · maks ${maxPerSheet} pcs/lembar`
+                : stats.breakdown}
             </p>
           </div>
 
           <div className="px-3.5 py-2.5">
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Efisiensi Area</p>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              {totalSheets > 1 ? `Efisiensi Lembar ${activeSheetIndex + 1}` : 'Efisiensi Area'}
+            </p>
             <div className="flex items-baseline gap-1 mt-0.5">
               <span
                 data-testid="stat-efficiency"
@@ -251,7 +271,9 @@ export function PreviewWorkspace({
               </span>
               <span className="text-xs font-medium text-slate-500 dark:text-slate-400">%</span>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">Terpakai di media</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              {totalSheets > 1 ? `Isi ${items.length} pcs di lembar ini` : 'Terpakai di media'}
+            </p>
           </div>
 
           <div className="hidden xl:block px-3.5 py-2.5">
@@ -266,9 +288,16 @@ export function PreviewWorkspace({
 
           <div className="hidden xl:block px-3.5 py-2.5">
             <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {fileCount > 1 ? 'File di Lembar' : 'Ukuran File Aktif'}
+              {totalSheets > 1
+                ? 'Total Lembar Media'
+                : fileCount > 1
+                  ? 'File di Lembar'
+                  : 'Ukuran File Aktif'}
             </p>
-            <p className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1 truncate">
+            <p
+              data-testid="stat-sheets"
+              className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1 truncate"
+            >
               {activeFileSummary.title}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
@@ -276,6 +305,83 @@ export function PreviewWorkspace({
             </p>
           </div>
         </div>
+
+        {/* Multi-Sheet Imposition Bar */}
+        {totalSheets > 1 && (
+          <div
+            data-testid="multisheet-bar"
+            className="p-2.5 rounded-xl bg-brand-50/70 dark:bg-blue-950/35 border border-brand-200/80 dark:border-blue-800/70 flex flex-wrap items-center justify-between gap-2.5"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Layers className="w-4 h-4 text-brand-700 dark:text-blue-400 shrink-0" aria-hidden="true" />
+              <p className="text-xs text-slate-800 dark:text-slate-200 leading-snug">
+                Otomatis dibagi ke{' '}
+                <strong className="font-mono text-brand-700 dark:text-blue-300">
+                  {totalSheets} lembar
+                </strong>{' '}
+                ({totalPlacedAllSheets} pcs masuk semua · isi {maxPerSheet}/lembar)
+              </p>
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <div
+                role="group"
+                aria-label="Navigasi lembar media"
+                className="flex items-center rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden"
+              >
+                <button
+                  type="button"
+                  data-testid="sheet-prev-btn"
+                  disabled={activeSheetIndex <= 0}
+                  onClick={() => onSelectSheet(Math.max(0, activeSheetIndex - 1))}
+                  aria-label="Lembar sebelumnya"
+                  className="w-8 h-8 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                >
+                  <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <select
+                  data-testid="sheet-select"
+                  aria-label="Pilih lembar media"
+                  value={activeSheetIndex}
+                  onChange={(e) => onSelectSheet(Number(e.target.value))}
+                  className="h-8 px-2 bg-transparent text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 focus:outline-none border-x border-slate-200 dark:border-slate-700"
+                >
+                  {sheets.map((s) => (
+                    <option
+                      key={s.sheetIndex}
+                      value={s.sheetIndex}
+                      className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                    >
+                      Lembar {s.sheetIndex + 1}/{totalSheets} ({s.items.length} pcs)
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  data-testid="sheet-next-btn"
+                  disabled={activeSheetIndex >= totalSheets - 1}
+                  onClick={() => onSelectSheet(Math.min(totalSheets - 1, activeSheetIndex + 1))}
+                  aria-label="Lembar berikutnya"
+                  className="w-8 h-8 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                >
+                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              {totalPlacedAllSheets <= 80 && (
+                <button
+                  type="button"
+                  data-testid="fit-one-sheet-btn"
+                  onClick={onFitToOneSheet}
+                  className="h-8 px-2.5 rounded-lg border border-brand-300 dark:border-blue-700 bg-white dark:bg-slate-900 hover:bg-brand-50 dark:hover:bg-blue-950/60 text-brand-700 dark:text-blue-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <Maximize2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  Perkecil ke 1 Lembar
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {isOversize && (
           <div
@@ -312,8 +418,8 @@ export function PreviewWorkspace({
             <div className="flex items-start gap-2 min-w-0 flex-1">
               <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
               <p className="text-xs text-amber-900 dark:text-amber-200 leading-snug">
-                <strong>{unplacedCount} dari {totalRequested} pcs</strong> belum muat di 1 lembar
-                media. Klik sesuaikan agar semua file muat proporsional dalam 1 lembar.
+                <strong>{unplacedCount} dari {totalRequested} pcs</strong> ukurannya melebihi media
+                sehingga belum bisa masuk lembar.
               </p>
             </div>
             <button

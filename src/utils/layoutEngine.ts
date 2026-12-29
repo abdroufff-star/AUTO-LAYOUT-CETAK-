@@ -5,7 +5,9 @@ import type {
   LayoutMode,
   MultiFilePackSpec,
   MultiLayoutResult,
+  MultiSheetLayoutResult,
   PlacedLayoutItem,
+  SheetLayout,
 } from '../types/layout';
 
 const EPS = 1e-6;
@@ -163,21 +165,31 @@ export function sanitizeFilename(name: string): string {
 export function generateSmartFilename(params: {
   baseName: string;
   fileCount?: number;
+  totalSheets?: number;
   mediaPresetLabel: string;
   mediaW: number;
   mediaH: number;
   pcs: number;
 }): string {
-  const { baseName, fileCount = 1, mediaPresetLabel, mediaW, mediaH, pcs } = params;
+  const {
+    baseName,
+    fileCount = 1,
+    totalSheets = 1,
+    mediaPresetLabel,
+    mediaW,
+    mediaH,
+    pcs,
+  } = params;
   const mediaTag = mediaPresetLabel || `${mediaW}x${mediaH}cm`;
+  const sheetTag = totalSheets > 1 ? `_${totalSheets}Lembar` : '';
   if (fileCount > 1) {
-    return `ARUNIKA_Campur${fileCount}File_${mediaTag}_${pcs}pcs`;
+    return `ARUNIKA_Campur${fileCount}File_${mediaTag}${sheetTag}_${pcs}pcs`;
   }
   if (!baseName) {
-    return `ARUNIKA_${mediaTag}_${pcs}pcs`;
+    return `ARUNIKA_${mediaTag}${sheetTag}_${pcs}pcs`;
   }
   const cleanBase = sanitizeFilename(baseName).slice(0, 26);
-  return `${cleanBase}_${mediaTag}_${pcs}pcs`;
+  return `${cleanBase}_${mediaTag}${sheetTag}_${pcs}pcs`;
 }
 
 export function calculateEffectiveDpi(params: {
@@ -260,6 +272,8 @@ export function calculatePrintCost(params: {
   sheetCount: number;
   pricePerSheet: number;
   itemsPerSheet: number;
+  multiSheetSetSheets?: number;
+  multiSheetSetPcs?: number;
 }): PrintCostEstimate {
   const sheets = Number.isFinite(params.sheetCount)
     ? Math.max(0, Math.floor(params.sheetCount))
@@ -272,7 +286,23 @@ export function calculatePrintCost(params: {
     : 0;
 
   const totalCost = sheets * pricePerSheet;
-  const totalPcs = sheets * perSheet;
+
+  let totalPcs = sheets * perSheet;
+  if (
+    params.multiSheetSetSheets &&
+    params.multiSheetSetSheets > 1 &&
+    params.multiSheetSetPcs &&
+    params.multiSheetSetPcs > 0
+  ) {
+    if (sheets === params.multiSheetSetSheets) {
+      totalPcs = params.multiSheetSetPcs;
+    } else if (sheets % params.multiSheetSetSheets === 0) {
+      totalPcs = (sheets / params.multiSheetSetSheets) * params.multiSheetSetPcs;
+    } else {
+      totalPcs = Math.round((sheets / params.multiSheetSetSheets) * params.multiSheetSetPcs);
+    }
+  }
+
   const costPerPcs = totalPcs > 0 ? totalCost / totalPcs : null;
 
   return {
@@ -646,7 +676,8 @@ export function calculateMultiFileLayout(params: CalculateMultiLayoutParams): Mu
 
   const totalRequested = exactUnits.length;
 
-  const sortStrategies: Array<(a: PackUnit, b: PackUnit) => number> = [
+  const sortStrategies: Array<((a: PackUnit, b: PackUnit) => number) | null> = [
+    null, // Preserve sequential file order when capacity ties (e.g. File 1 & 2 on Sheet 1)
     (a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h) || b.w * b.h - a.w * a.h,
     (a, b) => b.w * b.h - a.w * a.h || Math.max(b.w, b.h) - Math.max(a.w, a.h),
     (a, b) => b.h - a.h || b.w - a.w,
@@ -657,8 +688,8 @@ export function calculateMultiFileLayout(params: CalculateMultiLayoutParams): Mu
     null;
 
   for (const sorter of sortStrategies) {
-    const sortedExact = [...exactUnits].sort(sorter);
-    const sortedFill = [...fillUnits].sort(sorter);
+    const sortedExact = sorter ? [...exactUnits].sort(sorter) : exactUnits;
+    const sortedFill = sorter ? [...fillUnits].sort(sorter) : fillUnits;
     for (const rule of rules) {
       const attempt = runMaxRectsAttempt({
         W,
@@ -855,4 +886,254 @@ export function shouldDrawCropMarksForItem(params: {
   if (params.fileType === 'png' && !params.allowCropMarksOnPng) return false;
   return true;
 }
+
+export function computeDefaultBatchQty(params: {
+  newFiles: Array<{ w: number; h: number }>;
+  mediaW: number;
+  mediaH: number;
+  margin: number;
+  existingCount: number;
+}): number {
+  const { newFiles, mediaW, mediaH, margin, existingCount } = params;
+  const totalFiles = existingCount + newFiles.length;
+  if (totalFiles > 3) return 1;
+
+  const usableW = Math.max(0, mediaW - 2 * margin);
+  const usableH = Math.max(0, mediaH - 2 * margin);
+  const usableArea = usableW * usableH;
+  if (usableArea <= 0) return 1;
+
+  const areaAt10 = newFiles.reduce((sum, f) => sum + Math.max(0, f.w) * Math.max(0, f.h) * 10, 0);
+  return areaAt10 <= usableArea * 0.95 ? 10 : 1;
+}
+
+export function calculateMultiSheetLayout(
+  params: CalculateMultiLayoutParams & { maxSheets?: number }
+): MultiSheetLayoutResult {
+  const { mediaW, mediaH, margin, gap, files, mode, autoCenter, maxSheets = 200 } = params;
+
+  const placedByFile: Record<string, number> = {};
+  const requestedByFile: Record<string, number> = {};
+  const sheetIndicesByFile: Record<string, number[]> = {};
+  const fileIndexById = new Map<string, number>();
+
+  files.forEach((f, idx) => {
+    placedByFile[f.id] = 0;
+    requestedByFile[f.id] = f.qtyMode === 'exact' ? Math.max(0, Math.min(400, Math.floor(f.qty))) : 0;
+    sheetIndicesByFile[f.id] = [];
+    fileIndexById.set(f.id, idx);
+  });
+
+  const totalRequested = Object.values(requestedByFile).reduce((a, b) => a + b, 0);
+
+  const W = Math.max(0, mediaW - 2 * margin);
+  const H = Math.max(0, mediaH - 2 * margin);
+
+  if (files.length === 0 || W <= 0 || H <= 0) {
+    return {
+      sheets: [],
+      totalSheets: 0,
+      totalRequested,
+      totalPlaced: 0,
+      unplacedCount: totalRequested,
+      placedByFile,
+      requestedByFile,
+      sheetIndicesByFile,
+      maxPerSheet: 0,
+    };
+  }
+
+  // Optimal single-file full-sheet fast path
+  if (files.length === 1 && files[0].qtyMode === 'fill') {
+    const single = calculateMultiFileLayout(params);
+    if (single.items.length === 0) {
+      return {
+        sheets: [],
+        totalSheets: 0,
+        totalRequested: 0,
+        totalPlaced: 0,
+        unplacedCount: 0,
+        placedByFile,
+        requestedByFile,
+        sheetIndicesByFile,
+        maxPerSheet: 0,
+      };
+    }
+    sheetIndicesByFile[files[0].id] = [0];
+    return {
+      sheets: [
+        {
+          sheetIndex: 0,
+          items: single.items,
+          placedByFile: { ...single.placedByFile },
+        },
+      ],
+      totalSheets: 1,
+      totalRequested: single.items.length,
+      totalPlaced: single.items.length,
+      unplacedCount: 0,
+      placedByFile: single.placedByFile,
+      requestedByFile: single.requestedByFile,
+      sheetIndicesByFile,
+      maxPerSheet: single.items.length,
+    };
+  }
+
+  const remainingByFile: Record<string, number> = { ...requestedByFile };
+  const fillFiles = files.filter((f) => f.qtyMode === 'fill');
+
+  // Identify whether each file can fit even 1 copy on an empty sheet
+  const canFitOnEmptySheet = (f: MultiFilePackSpec): boolean => {
+    if (f.w <= 0 || f.h <= 0) return false;
+    const fitNormal = (mode === 'auto' || mode === 'normal') && f.w <= W + EPS && f.h <= H + EPS;
+    const fitRot = (mode === 'auto' || mode === 'rotated') && f.h <= W + EPS && f.w <= H + EPS;
+    return fitNormal || fitRot;
+  };
+
+  const hasRemainingFitExact = () =>
+    files.some((f) => f.qtyMode === 'exact' && (remainingByFile[f.id] ?? 0) > 0 && canFitOnEmptySheet(f));
+
+  const sheets: SheetLayout[] = [];
+  let totalExactPlaced = 0;
+  let totalPlaced = 0;
+  let maxPerSheet = 0;
+
+  while (sheets.length < maxSheets) {
+    const exactSpecs: MultiFilePackSpec[] = [];
+    for (const f of files) {
+      if (f.qtyMode === 'exact' && (remainingByFile[f.id] ?? 0) > 0 && canFitOnEmptySheet(f)) {
+        exactSpecs.push({ ...f, qty: remainingByFile[f.id] });
+      }
+    }
+
+    if (exactSpecs.length === 0) {
+      // No remaining exact items: if no sheets yet and there are fill files, create 1 fill sheet
+      if (sheets.length === 0 && fillFiles.length > 0) {
+        const fillOnly = calculateMultiFileLayout({
+          mediaW,
+          mediaH,
+          margin,
+          gap,
+          files: fillFiles,
+          mode,
+          autoCenter,
+        });
+        if (fillOnly.items.length > 0) {
+          const remapped = fillOnly.items.map((it) => ({
+            ...it,
+            fileIndex: fileIndexById.get(it.fileId) ?? it.fileIndex,
+          }));
+          const sheetIdx = 0;
+          sheets.push({
+            sheetIndex: sheetIdx,
+            items: remapped,
+            placedByFile: { ...fillOnly.placedByFile },
+          });
+          for (const [fid, cnt] of Object.entries(fillOnly.placedByFile)) {
+            if (cnt > 0) {
+              placedByFile[fid] = (placedByFile[fid] ?? 0) + cnt;
+              sheetIndicesByFile[fid]?.push(sheetIdx);
+            }
+          }
+          totalPlaced += remapped.length;
+          maxPerSheet = Math.max(maxPerSheet, remapped.length);
+        }
+      }
+      break;
+    }
+
+    // First pack exact items onto this sheet (keep fill files only if this sheet finishes all remaining exact items)
+    const sheetPack = calculateMultiFileLayout({
+      mediaW,
+      mediaH,
+      margin,
+      gap,
+      files: exactSpecs,
+      mode,
+      autoCenter,
+    });
+
+    if (sheetPack.items.length === 0) {
+      break;
+    }
+
+    // Check if any exact items will remain after this sheet
+    let willHaveMoreExact = false;
+    for (const f of exactSpecs) {
+      const placedNow = sheetPack.placedByFile[f.id] ?? 0;
+      if ((remainingByFile[f.id] ?? 0) - placedNow > 0) {
+        willHaveMoreExact = true;
+        break;
+      }
+    }
+
+    // If this is the final sheet and fill files exist, re-pack with fill files to utilize leftover space
+    let finalSheetPack = sheetPack;
+    if (!willHaveMoreExact && fillFiles.length > 0) {
+      const withFill = calculateMultiFileLayout({
+        mediaW,
+        mediaH,
+        margin,
+        gap,
+        files: [...exactSpecs, ...fillFiles],
+        mode,
+        autoCenter,
+      });
+      if (withFill.totalPlaced >= sheetPack.totalPlaced) {
+        finalSheetPack = withFill;
+      }
+    }
+
+    const sheetIdx = sheets.length;
+    const remappedItems: PlacedLayoutItem[] = finalSheetPack.items.map((it) => ({
+      ...it,
+      fileIndex: fileIndexById.get(it.fileId) ?? it.fileIndex,
+    }));
+
+    const sheetPlacedCounts: Record<string, number> = {};
+    for (const it of remappedItems) {
+      sheetPlacedCounts[it.fileId] = (sheetPlacedCounts[it.fileId] ?? 0) + 1;
+    }
+
+    sheets.push({
+      sheetIndex: sheetIdx,
+      items: remappedItems,
+      placedByFile: sheetPlacedCounts,
+    });
+
+    for (const [fid, cnt] of Object.entries(sheetPlacedCounts)) {
+      if (cnt <= 0) continue;
+      placedByFile[fid] = (placedByFile[fid] ?? 0) + cnt;
+      if (!sheetIndicesByFile[fid]) sheetIndicesByFile[fid] = [];
+      sheetIndicesByFile[fid].push(sheetIdx);
+
+      const isExact = (requestedByFile[fid] ?? 0) > 0;
+      if (isExact) {
+        const deduct = Math.min(remainingByFile[fid] ?? 0, cnt);
+        remainingByFile[fid] = (remainingByFile[fid] ?? 0) - deduct;
+        totalExactPlaced += deduct;
+      }
+    }
+
+    totalPlaced += remappedItems.length;
+    maxPerSheet = Math.max(maxPerSheet, remappedItems.length);
+
+    if (!hasRemainingFitExact()) {
+      break;
+    }
+  }
+
+  return {
+    sheets,
+    totalSheets: sheets.length,
+    totalRequested,
+    totalPlaced,
+    unplacedCount: Math.max(0, totalRequested - totalExactPlaced),
+    placedByFile,
+    requestedByFile,
+    sheetIndicesByFile,
+    maxPerSheet,
+  };
+}
+
 

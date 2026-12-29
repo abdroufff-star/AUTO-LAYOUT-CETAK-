@@ -1,5 +1,5 @@
 import { PDFDocument, type PDFEmbeddedPage, type PDFImage, degrees, rgb } from 'pdf-lib';
-import type { LoadedDesignFile, PlacedLayoutItem } from '../types/layout';
+import type { LoadedDesignFile, PlacedLayoutItem, SheetLayout } from '../types/layout';
 import { injectPngPhys300Dpi } from './binaryMetadata';
 import { renderItemsToContext } from './fileProcessor';
 import { cmToPt, sanitizeFilename, shouldDrawCropMarksForItem } from './layoutEngine';
@@ -17,7 +17,7 @@ function triggerDownload(blob: Blob, filename: string) {
 
 export async function exportPDFLossless(params: {
   filesById: Map<string, LoadedDesignFile>;
-  items: PlacedLayoutItem[];
+  sheets: SheetLayout[];
   mediaW: number;
   mediaH: number;
   cropMarks: boolean;
@@ -26,7 +26,7 @@ export async function exportPDFLossless(params: {
 }): Promise<string> {
   const {
     filesById,
-    items,
+    sheets,
     mediaW,
     mediaH,
     cropMarks,
@@ -38,12 +38,13 @@ export async function exportPDFLossless(params: {
   const pdfDoc = await PDFDocument.create();
   const pageW = cmToPt(mediaW);
   const pageH = cmToPt(mediaH);
-  const page = pdfDoc.addPage([pageW, pageH]);
 
   const embeddedPages = new Map<string, PDFEmbeddedPage>();
   const embeddedImages = new Map<string, PDFImage>();
 
-  const uniqueFileIds = Array.from(new Set(items.map((it) => it.fileId)));
+  const uniqueFileIds = Array.from(
+    new Set(sheets.flatMap((sheet) => sheet.items.map((it) => it.fileId)))
+  );
   for (const fileId of uniqueFileIds) {
     const file = filesById.get(fileId);
     if (!file) continue;
@@ -59,82 +60,87 @@ export async function exportPDFLossless(params: {
     }
   }
 
-  for (const item of items) {
-    const left = cmToPt(item.x);
-    const bottom = cmToPt(mediaH - item.y - item.h);
-    const boxW = cmToPt(item.w);
-    const boxH = cmToPt(item.h);
-    const origPtW = cmToPt(item.activeW);
-    const origPtH = cmToPt(item.activeH);
+  for (const sheet of sheets) {
+    if (sheet.items.length === 0) continue;
+    const page = pdfDoc.addPage([pageW, pageH]);
 
-    const drawOpts = item.rotated
-      ? { x: left + boxW, y: bottom, width: origPtW, height: origPtH, rotate: degrees(90) }
-      : { x: left, y: bottom, width: origPtW, height: origPtH, rotate: degrees(0) };
+    for (const item of sheet.items) {
+      const left = cmToPt(item.x);
+      const bottom = cmToPt(mediaH - item.y - item.h);
+      const boxW = cmToPt(item.w);
+      const boxH = cmToPt(item.h);
+      const origPtW = cmToPt(item.activeW);
+      const origPtH = cmToPt(item.activeH);
 
-    const embPage = embeddedPages.get(item.fileId);
-    const embImg = embeddedImages.get(item.fileId);
+      const drawOpts = item.rotated
+        ? { x: left + boxW, y: bottom, width: origPtW, height: origPtH, rotate: degrees(90) }
+        : { x: left, y: bottom, width: origPtW, height: origPtH, rotate: degrees(0) };
 
-    if (embPage) {
-      page.drawPage(embPage, drawOpts);
-    } else if (embImg) {
-      page.drawImage(embImg, drawOpts);
-    }
+      const embPage = embeddedPages.get(item.fileId);
+      const embImg = embeddedImages.get(item.fileId);
 
-    // 0.15 mm vector crop marks (~0.425 pt) — PNG files skip automatically unless enabled
-    const itemFileType = filesById.get(item.fileId)?.fileType;
-    if (
-      shouldDrawCropMarksForItem({
-        cropMarks,
-        fileType: itemFileType,
-        allowCropMarksOnPng,
-      })
-    ) {
-      const m = Math.min(cmToPt(0.25), Math.min(boxW, boxH) * 0.15);
-      const lineOpts = { thickness: 0.425, color: rgb(0.25, 0.25, 0.25) };
+      if (embPage) {
+        page.drawPage(embPage, drawOpts);
+      } else if (embImg) {
+        page.drawImage(embImg, drawOpts);
+      }
 
-      page.drawLine({
-        start: { x: left, y: bottom + m },
-        end: { x: left, y: bottom },
-        ...lineOpts,
-      });
-      page.drawLine({
-        start: { x: left, y: bottom },
-        end: { x: left + m, y: bottom },
-        ...lineOpts,
-      });
+      // 0.15 mm vector crop marks (~0.425 pt) — PNG files skip automatically unless enabled
+      const itemFileType = filesById.get(item.fileId)?.fileType;
+      if (
+        shouldDrawCropMarksForItem({
+          cropMarks,
+          fileType: itemFileType,
+          allowCropMarksOnPng,
+        })
+      ) {
+        const m = Math.min(cmToPt(0.25), Math.min(boxW, boxH) * 0.15);
+        const lineOpts = { thickness: 0.425, color: rgb(0.25, 0.25, 0.25) };
 
-      page.drawLine({
-        start: { x: left + boxW - m, y: bottom },
-        end: { x: left + boxW, y: bottom },
-        ...lineOpts,
-      });
-      page.drawLine({
-        start: { x: left + boxW, y: bottom },
-        end: { x: left + boxW, y: bottom + m },
-        ...lineOpts,
-      });
+        page.drawLine({
+          start: { x: left, y: bottom + m },
+          end: { x: left, y: bottom },
+          ...lineOpts,
+        });
+        page.drawLine({
+          start: { x: left, y: bottom },
+          end: { x: left + m, y: bottom },
+          ...lineOpts,
+        });
 
-      page.drawLine({
-        start: { x: left, y: bottom + boxH - m },
-        end: { x: left, y: bottom + boxH },
-        ...lineOpts,
-      });
-      page.drawLine({
-        start: { x: left, y: bottom + boxH },
-        end: { x: left + m, y: bottom + boxH },
-        ...lineOpts,
-      });
+        page.drawLine({
+          start: { x: left + boxW - m, y: bottom },
+          end: { x: left + boxW, y: bottom },
+          ...lineOpts,
+        });
+        page.drawLine({
+          start: { x: left + boxW, y: bottom },
+          end: { x: left + boxW, y: bottom + m },
+          ...lineOpts,
+        });
 
-      page.drawLine({
-        start: { x: left + boxW - m, y: bottom + boxH },
-        end: { x: left + boxW, y: bottom + boxH },
-        ...lineOpts,
-      });
-      page.drawLine({
-        start: { x: left + boxW, y: bottom + boxH },
-        end: { x: left + boxW, y: bottom + boxH - m },
-        ...lineOpts,
-      });
+        page.drawLine({
+          start: { x: left, y: bottom + boxH - m },
+          end: { x: left, y: bottom + boxH },
+          ...lineOpts,
+        });
+        page.drawLine({
+          start: { x: left, y: bottom + boxH },
+          end: { x: left + m, y: bottom + boxH },
+          ...lineOpts,
+        });
+
+        page.drawLine({
+          start: { x: left + boxW - m, y: bottom + boxH },
+          end: { x: left + boxW, y: bottom + boxH },
+          ...lineOpts,
+        });
+        page.drawLine({
+          start: { x: left + boxW, y: bottom + boxH },
+          end: { x: left + boxW, y: bottom + boxH - m },
+          ...lineOpts,
+        });
+      }
     }
   }
 
@@ -153,6 +159,8 @@ export async function exportPNG300Dpi(params: {
   allowCropMarksOnPng?: boolean;
   pngTransparent: boolean;
   rawOutputName: string;
+  sheetNumber?: number;
+  totalSheets?: number;
 }): Promise<string> {
   const {
     filesById,
@@ -163,9 +171,12 @@ export async function exportPNG300Dpi(params: {
     allowCropMarksOnPng = true,
     pngTransparent,
     rawOutputName,
+    sheetNumber = 1,
+    totalSheets = 1,
   } = params;
 
-  const outName = sanitizeFilename(rawOutputName);
+  const baseOutName = sanitizeFilename(rawOutputName);
+  const outName = totalSheets > 1 ? `${baseOutName}_Lembar${sheetNumber}` : baseOutName;
   const outW = Math.round((mediaW / 2.54) * 300);
   const outH = Math.round((mediaH / 2.54) * 300);
   const pxPerCm = 300 / 2.54;

@@ -5,6 +5,7 @@ interface CostCalculatorPanelProps {
   sheetCountInput: string;
   pricePerSheetInput: string;
   itemsPerSheet: number;
+  totalLayoutSheets: number;
   estimate: PrintCostEstimate;
   onSheetCountChange: (val: string) => void;
   onPricePerSheetChange: (val: string) => void;
@@ -15,6 +16,7 @@ export function CostCalculatorPanel({
   sheetCountInput,
   pricePerSheetInput,
   itemsPerSheet,
+  totalLayoutSheets,
   estimate,
   onSheetCountChange,
   onPricePerSheetChange,
@@ -31,7 +33,9 @@ export function CostCalculatorPanel({
         </div>
         {itemsPerSheet > 0 && (
           <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-            {itemsPerSheet} pcs / lembar
+            {totalLayoutSheets > 1
+              ? `Auto ${totalLayoutSheets} lembar`
+              : `${itemsPerSheet} pcs / lembar`}
           </span>
         )}
       </div>

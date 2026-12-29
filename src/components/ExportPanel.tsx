@@ -4,6 +4,8 @@ interface ExportPanelProps {
   outputFileName: string;
   pngTransparent: boolean;
   canExport: boolean;
+  totalSheets: number;
+  activeSheetNumber: number;
   onOutputFileNameChange: (val: string) => void;
   onResetAutoName: () => void;
   onPngTransparentChange: (transparent: boolean) => void;
@@ -15,6 +17,8 @@ export function ExportPanel({
   outputFileName,
   pngTransparent,
   canExport,
+  totalSheets,
+  activeSheetNumber,
   onOutputFileNameChange,
   onResetAutoName,
   onPngTransparentChange,
@@ -110,21 +114,29 @@ export function ExportPanel({
       <div className="grid grid-cols-1 gap-2.5 pt-1">
         <button
           type="button"
+          data-testid="export-pdf-btn"
           disabled={!canExport}
           onClick={onExportPDF}
           className="w-full min-h-[48px] py-3 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
         >
           <FileDown className="w-4 h-4 shrink-0" aria-hidden="true" />
-          Unduh PDF Siap Cetak (1:1 Lossless)
+          {totalSheets > 1
+            ? `Unduh PDF Semua ${totalSheets} Lembar (1:1 Lossless)`
+            : 'Unduh PDF Siap Cetak (1:1 Lossless)'}
         </button>
         <button
           type="button"
+          data-testid="export-png-btn"
           disabled={!canExport}
           onClick={onExportPNG}
           className="w-full min-h-[48px] py-3 px-4 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 active:bg-slate-100 text-slate-800 dark:text-slate-100 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
         >
           <ImageDown className="w-4 h-4 text-brand-700 dark:text-blue-400 shrink-0" aria-hidden="true" />
-          {pngTransparent ? 'Unduh PNG 300 DPI (Transparan)' : 'Unduh PNG 300 DPI (Putih Solid)'}
+          {totalSheets > 1
+            ? `Unduh PNG Lembar ${activeSheetNumber}/${totalSheets} (300 DPI)`
+            : pngTransparent
+              ? 'Unduh PNG 300 DPI (Transparan)'
+              : 'Unduh PNG 300 DPI (Putih Solid)'}
         </button>
       </div>
     </section>

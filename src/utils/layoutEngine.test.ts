@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   calculateLayout,
   calculateMultiFileLayout,
+  calculateMultiSheetLayout,
   calculateEffectiveDpi,
   calculatePrintCost,
   cmToPt,
+  computeDefaultBatchQty,
   computeDuplicateQty,
   computeLayoutStats,
   computeMultiLayoutStats,
@@ -485,5 +487,118 @@ test('PNG files automatically disable crop marks unless manually overridden', ()
     false
   );
 });
+
+test('calculateMultiSheetLayout automatically distributes 25 A4 files onto 13 A3+ (31x47 cm) sheets (2 per sheet)', () => {
+  const files = Array.from({ length: 25 }, (_, i) => ({
+    id: `a4_${i + 1}`,
+    w: 21,
+    h: 29.7,
+    qtyMode: 'exact' as const,
+    qty: 1,
+  }));
+
+  const result = calculateMultiSheetLayout({
+    mediaW: 31,
+    mediaH: 47,
+    margin: 0,
+    gap: 0,
+    mode: 'auto',
+    autoCenter: true,
+    files,
+  });
+
+  assert.equal(result.totalSheets, 13);
+  assert.equal(result.totalPlaced, 25);
+  assert.equal(result.totalRequested, 25);
+  assert.equal(result.unplacedCount, 0);
+  assert.equal(result.maxPerSheet, 2);
+
+  // Sheets 1..12 each have 2 A4 files in sequential order; Sheet 13 has 1 A4 file
+  for (let s = 0; s < 12; s++) {
+    assert.equal(result.sheets[s].items.length, 2, `Sheet ${s + 1} should contain 2 A4 files`);
+    assert.equal(result.sheets[s].items[0].fileId, `a4_${s * 2 + 1}`);
+    assert.equal(result.sheets[s].items[1].fileId, `a4_${s * 2 + 2}`);
+  }
+  assert.equal(result.sheets[12].items.length, 1);
+  assert.equal(result.sheets[12].items[0].fileId, 'a4_25');
+
+  // Verify bounds and zero overlap on every sheet
+  for (const sheet of result.sheets) {
+    for (let i = 0; i < sheet.items.length; i++) {
+      const a = sheet.items[i];
+      assert.ok(a.x >= -1e-4 && a.y >= -1e-4);
+      assert.ok(a.x + a.w <= 31 + 1e-4);
+      assert.ok(a.y + a.h <= 47 + 1e-4);
+      for (let j = i + 1; j < sheet.items.length; j++) {
+        const b = sheet.items[j];
+        const overlap =
+          a.x < b.x + b.w - 1e-4 &&
+          a.x + a.w > b.x + 1e-4 &&
+          a.y < b.y + b.h - 1e-4 &&
+          a.y + a.h > b.y + 1e-4;
+        assert.equal(overlap, false, 'Items on same sheet must never overlap');
+      }
+    }
+  }
+
+  // Oversize file must terminate cleanly without infinite loop
+  const oversize = calculateMultiSheetLayout({
+    mediaW: 31,
+    mediaH: 47,
+    margin: 0,
+    gap: 0,
+    mode: 'auto',
+    autoCenter: true,
+    files: [{ id: 'huge', w: 50, h: 50, qtyMode: 'exact', qty: 3 }],
+  });
+  assert.equal(oversize.totalSheets, 0);
+  assert.equal(oversize.totalPlaced, 0);
+  assert.equal(oversize.unplacedCount, 3);
+});
+
+test('computeDefaultBatchQty chooses 1 pcs for A4/large batches and 10 pcs for small 2-file sticker batches', () => {
+  const twentyFiveA4 = Array.from({ length: 25 }, () => ({ w: 21, h: 29.7 }));
+  assert.equal(
+    computeDefaultBatchQty({
+      newFiles: twentyFiveA4,
+      mediaW: 31,
+      mediaH: 47,
+      margin: 0,
+      existingCount: 0,
+    }),
+    1
+  );
+
+  // Even 2 A4 files should default to 1 pcs each so they fit 1 sheet (2/sheet)
+  assert.equal(
+    computeDefaultBatchQty({
+      newFiles: [
+        { w: 21, h: 29.7 },
+        { w: 21, h: 29.7 },
+      ],
+      mediaW: 31,
+      mediaH: 47,
+      margin: 0,
+      existingCount: 0,
+    }),
+    1
+  );
+
+  // 2 small sticker files (6x6 + 8x5) comfortably fit 10 each on 31x47 -> default 10
+  assert.equal(
+    computeDefaultBatchQty({
+      newFiles: [
+        { w: 6, h: 6 },
+        { w: 8, h: 5 },
+      ],
+      mediaW: 31,
+      mediaH: 47,
+      margin: 0,
+      existingCount: 0,
+    }),
+    10
+  );
+});
+
 
 
