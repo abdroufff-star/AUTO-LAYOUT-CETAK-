@@ -6,6 +6,7 @@ import {
   BookmarkPlus,
   Check,
   CopyPlus,
+  LayoutGrid,
   Layers,
   Link,
   Lock,
@@ -47,6 +48,10 @@ interface SettingsPanelProps {
   cropMarks: boolean;
   allowCropMarksOnPng: boolean;
   autoCenter: boolean;
+  targetPerSheet: number | null;
+  gridCols?: number;
+  gridRows?: number;
+  targetSampleSize: { w: number; h: number } | null;
   onFilesSelected: (files: File[]) => void;
   onSelectEntry: (id: string) => void;
   onRemoveEntry: (id: string) => void;
@@ -72,6 +77,7 @@ interface SettingsPanelProps {
   onLayoutModeChange: (mode: LayoutMode) => void;
   onCropMarksChange: (checked: boolean) => void;
   onAutoCenterChange: (checked: boolean) => void;
+  onTargetPerSheetChange: (target: number | null) => void;
 }
 
 export function SettingsPanel({
@@ -92,6 +98,10 @@ export function SettingsPanel({
   cropMarks,
   allowCropMarksOnPng,
   autoCenter,
+  targetPerSheet,
+  gridCols,
+  gridRows,
+  targetSampleSize,
   onFilesSelected,
   onSelectEntry,
   onRemoveEntry,
@@ -117,6 +127,7 @@ export function SettingsPanel({
   onLayoutModeChange,
   onCropMarksChange,
   onAutoCenterChange,
+  onTargetPerSheetChange,
 }: SettingsPanelProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -575,7 +586,31 @@ export function SettingsPanel({
           </button>
         </div>
 
-        {(selectedEntry?.sizeMode ?? 'original') === 'original' ? (
+        {targetPerSheet !== null ? (
+          <div
+            data-testid="size-target-override-banner"
+            className="p-3 rounded-lg bg-brand-50/70 dark:bg-blue-950/35 border border-brand-200 dark:border-blue-800/70 flex items-center justify-between gap-2"
+          >
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-brand-800 dark:text-blue-200">
+                Auto Skala: Target {targetPerSheet} pcs / lembar
+              </p>
+              <p className="text-[11px] font-mono tabular-nums text-brand-700/80 dark:text-blue-300/80 mt-0.5 truncate">
+                {targetSampleSize && gridCols && gridRows
+                  ? `Grid ${gridCols}×${gridRows} · ${targetSampleSize.w.toFixed(1)} × ${targetSampleSize.h.toFixed(1)} cm/pcs`
+                  : 'Ukuran file otomatis menyesuaikan grid lembar'}
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="reset-target-1to1-btn"
+              onClick={() => onTargetPerSheetChange(null)}
+              className="h-7 px-2.5 rounded-md border border-brand-300 dark:border-blue-700 bg-white dark:bg-slate-900 hover:bg-brand-50 dark:hover:bg-blue-950/60 text-[11px] font-semibold text-brand-700 dark:text-blue-300 whitespace-nowrap shrink-0 transition-colors"
+            >
+              Ke 1:1
+            </button>
+          </div>
+        ) : (selectedEntry?.sizeMode ?? 'original') === 'original' ? (
           <div className="p-3 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/60 flex items-center gap-2">
             <Lock className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" aria-hidden="true" />
             <span className="text-xs font-mono tabular-nums font-semibold text-emerald-900 dark:text-emerald-200 truncate">
@@ -895,6 +930,122 @@ export function SettingsPanel({
               className="w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:border-brand-600 dark:focus:border-blue-500 focus:outline-none"
             />
           </div>
+        </div>
+
+        {/* Target Isi per Lembar (Otomatis Skala Grid N-Up) */}
+        <div
+          data-testid="target-per-sheet-card"
+          className={`p-3 rounded-xl border space-y-2.5 transition-colors ${
+            targetPerSheet !== null
+              ? 'border-brand-300 dark:border-blue-700 bg-brand-50/45 dark:bg-blue-950/30'
+              : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/35'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <LayoutGrid
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  targetPerSheet !== null
+                    ? 'text-brand-700 dark:text-blue-400'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+                aria-hidden="true"
+              />
+              <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                Target Isi / Lembar
+              </span>
+            </div>
+            <span className="text-[11px] font-mono font-semibold text-brand-700 dark:text-blue-400 whitespace-nowrap">
+              {targetPerSheet !== null ? `Isi ${targetPerSheet} / Lembar` : 'Auto 1:1'}
+            </span>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Pilih jumlah isi otomatis per lembar"
+            className="grid grid-cols-7 gap-1"
+          >
+            <button
+              type="button"
+              data-testid="target-per-sheet-auto"
+              aria-pressed={targetPerSheet === null}
+              onClick={() => onTargetPerSheetChange(null)}
+              className={`min-h-[34px] rounded-md text-[11px] font-semibold border transition-colors ${
+                targetPerSheet === null
+                  ? 'bg-brand-600 border-brand-600 text-white shadow-xs'
+                  : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              Auto
+            </button>
+            {[2, 4, 6, 8, 9, 12].map((count) => {
+              const active = targetPerSheet === count;
+              return (
+                <button
+                  key={count}
+                  type="button"
+                  data-testid={`target-per-sheet-${count}`}
+                  aria-pressed={active}
+                  onClick={() => onTargetPerSheetChange(count)}
+                  className={`min-h-[34px] rounded-md text-xs font-mono font-semibold border transition-colors ${
+                    active
+                      ? 'bg-brand-600 border-brand-600 text-white shadow-xs'
+                      : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {count}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="targetPerSheetInput"
+              className="text-[11px] font-medium text-slate-600 dark:text-slate-400 whitespace-nowrap"
+            >
+              Jumlah bebas:
+            </label>
+            <input
+              id="targetPerSheetInput"
+              data-testid="target-per-sheet-input"
+              type="number"
+              min="1"
+              max="100"
+              step="1"
+              inputMode="numeric"
+              placeholder="Misal: 6"
+              value={targetPerSheet ?? ''}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                if (!raw) {
+                  onTargetPerSheetChange(null);
+                  return;
+                }
+                const parsed = parseInt(raw, 10);
+                if (!Number.isNaN(parsed) && parsed >= 1) {
+                  onTargetPerSheetChange(Math.min(100, parsed));
+                }
+              }}
+              className="w-24 min-h-[34px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1 text-xs font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-brand-600 dark:focus:border-blue-500 focus:outline-none"
+            />
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">pcs / lembar</span>
+          </div>
+
+          {targetPerSheet !== null ? (
+            <p
+              data-testid="target-grid-summary"
+              className="text-[11px] font-mono tabular-nums text-brand-800 dark:text-blue-200 leading-snug"
+            >
+              {gridCols && gridRows && targetSampleSize
+                ? `Grid otomatis ${gridCols}×${gridRows} · skala ${targetSampleSize.w.toFixed(1)} × ${targetSampleSize.h.toFixed(1)} cm/pcs`
+                : `Otomatis atur grid & skala agar 1 lembar muat ${targetPerSheet} pcs.`}
+            </p>
+          ) : (
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+              Pilih angka (misal <strong>6</strong>) agar file otomatis diskalakan pas jadi 6 pcs per lembar.
+            </p>
+          )}
         </div>
 
         <fieldset className="space-y-2 pt-1">

@@ -907,9 +907,354 @@ export function computeDefaultBatchQty(params: {
   return areaAt10 <= usableArea * 0.95 ? 10 : 1;
 }
 
-export function calculateMultiSheetLayout(
-  params: CalculateMultiLayoutParams & { maxSheets?: number }
+function fitUnitInCell(params: {
+  w: number;
+  h: number;
+  cellW: number;
+  cellH: number;
+  mode: LayoutMode;
+}): { w: number; h: number; activeW: number; activeH: number; rotated: boolean; area: number } | null {
+  const { w, h, cellW, cellH, mode } = params;
+  if (w <= 0 || h <= 0 || cellW <= EPS || cellH <= EPS) return null;
+
+  const scale0 = Math.min(cellW / w, cellH / h);
+  const cand0 = {
+    w: w * scale0,
+    h: h * scale0,
+    activeW: w * scale0,
+    activeH: h * scale0,
+    rotated: false,
+    area: w * scale0 * (h * scale0),
+  };
+
+  const scale90 = Math.min(cellW / h, cellH / w);
+  const cand90 = {
+    w: h * scale90,
+    h: w * scale90,
+    activeW: w * scale90,
+    activeH: h * scale90,
+    rotated: true,
+    area: h * scale90 * (w * scale90),
+  };
+
+  if (mode === 'normal') return cand0;
+  if (mode === 'rotated') return cand90;
+  return cand90.area > cand0.area + EPS ? cand90 : cand0;
+}
+
+export function findOptimalNUpGrid(params: {
+  usableW: number;
+  usableH: number;
+  gap: number;
+  targetPerSheet: number;
+  sampleDims: Array<{ w: number; h: number }>;
+  mode: LayoutMode;
+}): { cols: number; rows: number; cellW: number; cellH: number } | null {
+  const { usableW, usableH, gap, targetPerSheet, sampleDims, mode } = params;
+  const N = Math.max(1, Math.min(100, Math.floor(targetPerSheet)));
+  const g = Math.max(0, gap);
+  if (usableW <= EPS || usableH <= EPS || sampleDims.length === 0) return null;
+
+  let best: {
+    cols: number;
+    rows: number;
+    cellW: number;
+    cellH: number;
+    avgArea: number;
+    exactGrid: boolean;
+    aspectDiff: number;
+  } | null = null;
+
+  for (let cols = 1; cols <= N; cols++) {
+    const rows = Math.ceil(N / cols);
+    // Prune grids with an entirely redundant column
+    if ((cols - 1) * rows >= N) continue;
+
+    const cellW = (usableW - (cols - 1) * g) / cols;
+    const cellH = (usableH - (rows - 1) * g) / rows;
+    if (cellW <= EPS || cellH <= EPS) continue;
+
+    let totalArea = 0;
+    let validCount = 0;
+    for (const d of sampleDims) {
+      const fitted = fitUnitInCell({ w: d.w, h: d.h, cellW, cellH, mode });
+      if (fitted) {
+        totalArea += fitted.area;
+        validCount++;
+      }
+    }
+    if (validCount === 0) continue;
+
+    const avgArea = totalArea / validCount;
+    const exactGrid = cols * rows === N;
+    const aspectDiff = Math.abs(cols - rows);
+
+    if (
+      !best ||
+      avgArea > best.avgArea + 1e-4 ||
+      (Math.abs(avgArea - best.avgArea) <= 1e-4 && exactGrid && !best.exactGrid) ||
+      (Math.abs(avgArea - best.avgArea) <= 1e-4 &&
+        exactGrid === best.exactGrid &&
+        aspectDiff < best.aspectDiff)
+    ) {
+      best = { cols, rows, cellW, cellH, avgArea, exactGrid, aspectDiff };
+    }
+  }
+
+  return best
+    ? { cols: best.cols, rows: best.rows, cellW: best.cellW, cellH: best.cellH }
+    : null;
+}
+
+export function calculateTargetPerSheetLayout(
+  params: CalculateMultiLayoutParams & { targetPerSheet: number; maxSheets?: number }
 ): MultiSheetLayoutResult {
+  const {
+    mediaW,
+    mediaH,
+    margin,
+    gap,
+    files,
+    mode,
+    autoCenter,
+    targetPerSheet,
+    maxSheets = 200,
+  } = params;
+
+  const N = Math.max(1, Math.min(100, Math.floor(targetPerSheet)));
+  const g = Math.max(0, gap);
+  const W = Math.max(0, mediaW - 2 * margin);
+  const H = Math.max(0, mediaH - 2 * margin);
+
+  const placedByFile: Record<string, number> = {};
+  const requestedByFile: Record<string, number> = {};
+  const sheetIndicesByFile: Record<string, number[]> = {};
+  files.forEach((f) => {
+    placedByFile[f.id] = 0;
+    requestedByFile[f.id] =
+      f.qtyMode === 'exact' ? Math.max(0, Math.min(400, Math.floor(f.qty))) : 0;
+    sheetIndicesByFile[f.id] = [];
+  });
+
+  const validFiles = files
+    .map((f, idx) => ({ ...f, fileIndex: idx }))
+    .filter((f) => f.w > 0 && f.h > 0);
+
+  if (validFiles.length === 0 || W <= EPS || H <= EPS) {
+    const totalRequested = Object.values(requestedByFile).reduce((a, b) => a + b, 0);
+    return {
+      sheets: [],
+      totalSheets: 0,
+      totalRequested,
+      totalPlaced: 0,
+      unplacedCount: totalRequested,
+      placedByFile,
+      requestedByFile,
+      sheetIndicesByFile,
+      maxPerSheet: 0,
+    };
+  }
+
+  // Build ordered unit stream for N-up imposition
+  const unitStream: PackUnit[] = [];
+  const fillFiles = validFiles.filter((f) => f.qtyMode === 'fill');
+
+  if (validFiles.length === 1 && validFiles[0].qtyMode === 'fill') {
+    const f = validFiles[0];
+    requestedByFile[f.id] = N;
+    for (let k = 0; k < N; k++) {
+      unitStream.push({ fileId: f.id, fileIndex: f.fileIndex, w: f.w, h: f.h });
+    }
+  } else {
+    for (const f of validFiles) {
+      if (f.qtyMode !== 'exact') continue;
+      const count = requestedByFile[f.id] ?? 0;
+      for (let k = 0; k < count; k++) {
+        unitStream.push({ fileId: f.id, fileIndex: f.fileIndex, w: f.w, h: f.h });
+      }
+    }
+
+    if (fillFiles.length > 0) {
+      if (unitStream.length === 0) {
+        // Fill 1 sheet of N slots round-robin across fill files
+        for (let k = 0; k < N; k++) {
+          const f = fillFiles[k % fillFiles.length];
+          unitStream.push({ fileId: f.id, fileIndex: f.fileIndex, w: f.w, h: f.h });
+        }
+      } else {
+        const remainder = unitStream.length % N;
+        if (remainder > 0) {
+          const slotsLeft = N - remainder;
+          for (let k = 0; k < slotsLeft; k++) {
+            const f = fillFiles[k % fillFiles.length];
+            unitStream.push({ fileId: f.id, fileIndex: f.fileIndex, w: f.w, h: f.h });
+          }
+        }
+      }
+    }
+  }
+
+  const totalExactRequested = validFiles.reduce(
+    (sum, f) => sum + (f.qtyMode === 'exact' ? requestedByFile[f.id] ?? 0 : 0),
+    0
+  );
+  const totalRequested =
+    validFiles.length === 1 && validFiles[0].qtyMode === 'fill'
+      ? N
+      : totalExactRequested;
+
+  if (unitStream.length === 0) {
+    return {
+      sheets: [],
+      totalSheets: 0,
+      totalRequested,
+      totalPlaced: 0,
+      unplacedCount: totalRequested,
+      placedByFile,
+      requestedByFile,
+      sheetIndicesByFile,
+      maxPerSheet: 0,
+    };
+  }
+
+  const sampleDims = unitStream.slice(0, N).map((u) => ({ w: u.w, h: u.h }));
+  const grid = findOptimalNUpGrid({
+    usableW: W,
+    usableH: H,
+    gap: g,
+    targetPerSheet: N,
+    sampleDims,
+    mode,
+  });
+
+  if (!grid) {
+    return {
+      sheets: [],
+      totalSheets: 0,
+      totalRequested,
+      totalPlaced: 0,
+      unplacedCount: totalRequested,
+      placedByFile,
+      requestedByFile,
+      sheetIndicesByFile,
+      maxPerSheet: 0,
+    };
+  }
+
+  const maxUnits = maxSheets * N;
+  const cappedStream = unitStream.slice(0, maxUnits);
+
+  // Pre-fit every unit inside (cellW, cellH) and compute uniform slot box so all sheets share identical cut dimensions
+  const fittedUnits = cappedStream.map((u) => {
+    const fitted = fitUnitInCell({
+      w: u.w,
+      h: u.h,
+      cellW: grid.cellW,
+      cellH: grid.cellH,
+      mode,
+    })!;
+    return { unit: u, fitted };
+  });
+
+  let slotW = 0;
+  let slotH = 0;
+  for (const entry of fittedUnits) {
+    slotW = Math.max(slotW, entry.fitted.w);
+    slotH = Math.max(slotH, entry.fitted.h);
+  }
+
+  const gridW = grid.cols * slotW + (grid.cols - 1) * g;
+  const gridH = grid.rows * slotH + (grid.rows - 1) * g;
+  const offX = autoCenter ? margin + Math.max(0, (W - gridW) / 2) : margin;
+  const offY = autoCenter ? margin + Math.max(0, (H - gridH) / 2) : margin;
+
+  const sheets: SheetLayout[] = [];
+  let totalPlaced = 0;
+  let maxPerSheet = 0;
+
+  for (let start = 0; start < fittedUnits.length; start += N) {
+    const slice = fittedUnits.slice(start, start + N);
+    const sheetIdx = sheets.length;
+    const sheetItems: PlacedLayoutItem[] = [];
+    const sheetPlacedCounts: Record<string, number> = {};
+
+    slice.forEach(({ unit, fitted }, slotIdx) => {
+      const row = Math.floor(slotIdx / grid.cols);
+      const col = slotIdx % grid.cols;
+      const cellOriginX = offX + col * (slotW + g);
+      const cellOriginY = offY + row * (slotH + g);
+
+      sheetItems.push({
+        fileId: unit.fileId,
+        fileIndex: unit.fileIndex,
+        activeW: fitted.activeW,
+        activeH: fitted.activeH,
+        x: cellOriginX + (slotW - fitted.w) / 2,
+        y: cellOriginY + (slotH - fitted.h) / 2,
+        w: fitted.w,
+        h: fitted.h,
+        rotated: fitted.rotated,
+      });
+
+      sheetPlacedCounts[unit.fileId] = (sheetPlacedCounts[unit.fileId] ?? 0) + 1;
+      placedByFile[unit.fileId] = (placedByFile[unit.fileId] ?? 0) + 1;
+    });
+
+    for (const fid of Object.keys(sheetPlacedCounts)) {
+      if (!sheetIndicesByFile[fid]) sheetIndicesByFile[fid] = [];
+      sheetIndicesByFile[fid].push(sheetIdx);
+    }
+
+    sheets.push({
+      sheetIndex: sheetIdx,
+      items: sheetItems,
+      placedByFile: sheetPlacedCounts,
+    });
+
+    totalPlaced += sheetItems.length;
+    maxPerSheet = Math.max(maxPerSheet, sheetItems.length);
+  }
+
+  let totalExactPlaced = 0;
+  for (const f of validFiles) {
+    if (f.qtyMode === 'exact') {
+      totalExactPlaced += Math.min(requestedByFile[f.id] ?? 0, placedByFile[f.id] ?? 0);
+    }
+  }
+  const unplacedCount =
+    validFiles.length === 1 && validFiles[0].qtyMode === 'fill'
+      ? Math.max(0, N - totalPlaced)
+      : Math.max(0, totalExactRequested - totalExactPlaced);
+
+  return {
+    sheets,
+    totalSheets: sheets.length,
+    totalRequested,
+    totalPlaced,
+    unplacedCount,
+    placedByFile,
+    requestedByFile,
+    sheetIndicesByFile,
+    maxPerSheet,
+    gridCols: grid.cols,
+    gridRows: grid.rows,
+  };
+}
+
+export function calculateMultiSheetLayout(
+  params: CalculateMultiLayoutParams & { maxSheets?: number; targetPerSheet?: number | null }
+): MultiSheetLayoutResult {
+  if (
+    typeof params.targetPerSheet === 'number' &&
+    Number.isFinite(params.targetPerSheet) &&
+    params.targetPerSheet >= 1
+  ) {
+    return calculateTargetPerSheetLayout({
+      ...params,
+      targetPerSheet: params.targetPerSheet,
+    });
+  }
+
   const { mediaW, mediaH, margin, gap, files, mode, autoCenter, maxSheets = 200 } = params;
 
   const placedByFile: Record<string, number> = {};

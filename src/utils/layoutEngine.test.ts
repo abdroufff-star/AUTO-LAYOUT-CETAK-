@@ -689,5 +689,95 @@ test('buildSeparatePDFsZipBytes turns 10 A4 files on 31x47 cm into 5 separate va
   }
 });
 
+test('targetPerSheet=6 automatically scales 1 A4 file into 6-up (2x3) and 12 A4 files into 2 sheets of 6 with consistent cut sizes', () => {
+  // 1) Single A4 file (fill mode) -> 1 sheet with 6 scaled copies in optimal 2x3 grid
+  const single6 = calculateMultiSheetLayout({
+    mediaW: 31,
+    mediaH: 47,
+    margin: 0.5,
+    gap: 0.2,
+    mode: 'auto',
+    autoCenter: true,
+    targetPerSheet: 6,
+    files: [{ id: 'f1', w: 21, h: 29.7, qtyMode: 'fill', qty: 10 }],
+  });
+
+  assert.equal(single6.totalSheets, 1);
+  assert.equal(single6.totalPlaced, 6);
+  assert.equal(single6.maxPerSheet, 6);
+  assert.equal(single6.gridCols, 2);
+  assert.equal(single6.gridRows, 3);
+
+  const items6 = single6.sheets[0].items;
+  assert.equal(items6.length, 6);
+  for (let i = 0; i < items6.length; i++) {
+    const a = items6[i];
+    // Preserves A4 aspect ratio (21 / 29.7)
+    assert.ok(Math.abs(a.activeW / a.activeH - 21 / 29.7) < 1e-4);
+    assert.ok(a.x >= 0.5 - 1e-4 && a.y >= 0.5 - 1e-4);
+    assert.ok(a.x + a.w <= 31 - 0.5 + 1e-4 && a.y + a.h <= 47 - 0.5 + 1e-4);
+    for (let j = i + 1; j < items6.length; j++) {
+      const b = items6[j];
+      const overlaps =
+        a.x < b.x + b.w + 0.2 - 1e-4 &&
+        a.x + a.w + 0.2 > b.x + 1e-4 &&
+        a.y < b.y + b.h + 0.2 - 1e-4 &&
+        a.y + a.h + 0.2 > b.y + 1e-4;
+      assert.equal(overlaps, false, `6-up items ${i} and ${j} must not overlap or violate gap`);
+    }
+  }
+
+  // 2) 12 A4 files with targetPerSheet=6 -> exact 2 sheets (6 files each, sequential)
+  const twelveA4 = Array.from({ length: 12 }, (_, i) => ({
+    id: `doc_${i + 1}`,
+    w: 21,
+    h: 29.7,
+    qtyMode: 'exact' as const,
+    qty: 1,
+  }));
+  const batch12 = calculateMultiSheetLayout({
+    mediaW: 31,
+    mediaH: 47,
+    margin: 0,
+    gap: 0,
+    mode: 'auto',
+    autoCenter: true,
+    targetPerSheet: 6,
+    files: twelveA4,
+  });
+
+  assert.equal(batch12.totalSheets, 2);
+  assert.equal(batch12.totalPlaced, 12);
+  assert.equal(batch12.unplacedCount, 0);
+  assert.equal(batch12.maxPerSheet, 6);
+  assert.equal(batch12.sheets[0].items.length, 6);
+  assert.equal(batch12.sheets[1].items.length, 6);
+  assert.equal(batch12.sheets[0].items[0].fileId, 'doc_1');
+  assert.equal(batch12.sheets[0].items[5].fileId, 'doc_6');
+  assert.equal(batch12.sheets[1].items[0].fileId, 'doc_7');
+  assert.equal(batch12.sheets[1].items[5].fileId, 'doc_12');
+
+  // 3) 10 A4 files with targetPerSheet=6 -> Sheet 1 (6) + Sheet 2 (4) with IDENTICAL item size & cut coords
+  const batch10 = calculateMultiSheetLayout({
+    mediaW: 31,
+    mediaH: 47,
+    margin: 0,
+    gap: 0,
+    mode: 'auto',
+    autoCenter: true,
+    targetPerSheet: 6,
+    files: twelveA4.slice(0, 10),
+  });
+  assert.equal(batch10.totalSheets, 2);
+  assert.equal(batch10.sheets[0].items.length, 6);
+  assert.equal(batch10.sheets[1].items.length, 4);
+  for (let k = 0; k < 4; k++) {
+    const s1 = batch10.sheets[0].items[k];
+    const s2 = batch10.sheets[1].items[k];
+    assert.ok(Math.abs(s1.w - s2.w) < 1e-5 && Math.abs(s1.h - s2.h) < 1e-5);
+    assert.ok(Math.abs(s1.x - s2.x) < 1e-5 && Math.abs(s1.y - s2.y) < 1e-5);
+  }
+});
+
 
 

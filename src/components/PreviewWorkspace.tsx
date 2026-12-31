@@ -38,6 +38,9 @@ interface PreviewWorkspaceProps {
   cropMarks: boolean;
   allowCropMarksOnPng: boolean;
   zoom: number;
+  targetPerSheet: number | null;
+  gridCols?: number;
+  gridRows?: number;
   stats: {
     count: number;
     breakdown: string;
@@ -75,6 +78,9 @@ export function PreviewWorkspace({
   cropMarks,
   allowCropMarksOnPng,
   zoom,
+  targetPerSheet,
+  gridCols,
+  gridRows,
   stats,
   onSelectSheet,
   onFitToOneSheet,
@@ -253,8 +259,14 @@ export function PreviewWorkspace({
             </div>
             <p data-testid="stat-breakdown" className="text-xs text-brand-700/80 dark:text-blue-300/80 truncate">
               {totalSheets > 1
-                ? `${totalSheets} lembar · maks ${maxPerSheet} pcs/lembar`
-                : stats.breakdown}
+                ? `${totalSheets} lembar · ${
+                    targetPerSheet && gridCols && gridRows
+                      ? `Grid ${gridCols}×${gridRows} (${maxPerSheet}/lembar)`
+                      : `maks ${maxPerSheet} pcs/lembar`
+                  }`
+                : targetPerSheet && gridCols && gridRows && totalPlacedAllSheets > 0
+                  ? `Grid ${gridCols}×${gridRows} · Auto ${targetPerSheet}/lembar`
+                  : stats.breakdown}
             </p>
           </div>
 
@@ -368,7 +380,7 @@ export function PreviewWorkspace({
                 </button>
               </div>
 
-              {totalPlacedAllSheets <= 80 && (
+              {targetPerSheet === null && totalPlacedAllSheets <= 80 && (
                 <button
                   type="button"
                   data-testid="fit-one-sheet-btn"

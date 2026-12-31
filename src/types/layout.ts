@@ -108,6 +108,8 @@ export interface MultiSheetLayoutResult {
   requestedByFile: Record<string, number>;
   sheetIndicesByFile: Record<string, number[]>;
   maxPerSheet: number;
+  gridCols?: number;
+  gridRows?: number;
 }
 
 export interface EffectiveDpiStatus {

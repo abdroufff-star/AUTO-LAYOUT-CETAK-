@@ -78,6 +78,7 @@ export default function App() {
   const [cropMarks, setCropMarks] = useState<boolean>(true);
   const [allowCropMarksOnPng, setAllowCropMarksOnPng] = useState<boolean>(false);
   const [autoCenter, setAutoCenter] = useState<boolean>(true);
+  const [targetPerSheet, setTargetPerSheet] = useState<number | null>(null);
   const [pngTransparent, setPngTransparent] = useState<boolean>(true);
 
   // Multi-file design queue & selected file for size inspection/editing
@@ -179,8 +180,9 @@ export default function App() {
         files: packSpecs,
         mode: layoutMode,
         autoCenter,
+        targetPerSheet,
       }),
-    [mediaW, mediaH, margin, gap, packSpecs, layoutMode, autoCenter]
+    [mediaW, mediaH, margin, gap, packSpecs, layoutMode, autoCenter, targetPerSheet]
   );
 
   const safeSheetIndex =
@@ -220,12 +222,27 @@ export default function App() {
     [entries, selectedEntryId]
   );
 
+  const targetSampleSize = useMemo(() => {
+    if (targetPerSheet === null) return null;
+    const firstItem = multiSheet.sheets[0]?.items[0];
+    if (!firstItem) return null;
+    return { w: firstItem.activeW, h: firstItem.activeH };
+  }, [targetPerSheet, multiSheet.sheets]);
+
   const selectedEffectiveDpi = useMemo(() => {
     if (!selectedEntry) return null;
-    const dims = activeDimensionsByFile[selectedEntry.id] ?? {
-      w: selectedEntry.file.origW,
-      h: selectedEntry.file.origH,
-    };
+    const placedMatch =
+      targetPerSheet !== null
+        ? multiSheet.sheets
+            .flatMap((s) => s.items)
+            .find((it) => it.fileId === selectedEntry.id)
+        : null;
+    const dims = placedMatch
+      ? { w: placedMatch.activeW, h: placedMatch.activeH }
+      : (activeDimensionsByFile[selectedEntry.id] ?? {
+          w: selectedEntry.file.origW,
+          h: selectedEntry.file.origH,
+        });
     return calculateEffectiveDpi({
       fileType: selectedEntry.file.fileType,
       pixelW: selectedEntry.file.pixelW,
@@ -233,7 +250,7 @@ export default function App() {
       activeW: dims.w,
       activeH: dims.h,
     });
-  }, [selectedEntry, activeDimensionsByFile]);
+  }, [selectedEntry, activeDimensionsByFile, targetPerSheet, multiSheet.sheets]);
 
   const sourcesByFileId = useMemo(() => {
     const map = new Map<string, HTMLCanvasElement>();
@@ -271,6 +288,12 @@ export default function App() {
     }
     if (entries.length === 1) {
       const only = entries[0];
+      if (targetPerSheet !== null && targetSampleSize) {
+        return {
+          title: `${targetSampleSize.w.toFixed(2)} × ${targetSampleSize.h.toFixed(2)} cm`,
+          subtitle: `Auto Skala · Target ${targetPerSheet}/lembar`,
+        };
+      }
       const dims = activeDimensionsByFile[only.id] ?? {
         w: only.file.origW,
         h: only.file.origH,
@@ -284,9 +307,11 @@ export default function App() {
     return {
       title: `${entries.length} File Campuran`,
       subtitle:
-        exactRequested > 0
-          ? `Target ${exactRequested} pcs · ${multiSheet.totalPlaced} pcs masuk`
-          : `${multiSheet.totalPlaced} pcs di 1 lembar`,
+        targetPerSheet !== null
+          ? `Target ${targetPerSheet}/lembar · ${multiSheet.totalPlaced} pcs`
+          : exactRequested > 0
+            ? `Target ${exactRequested} pcs · ${multiSheet.totalPlaced} pcs masuk`
+            : `${multiSheet.totalPlaced} pcs di 1 lembar`,
     };
   }, [
     entries,
@@ -295,6 +320,8 @@ export default function App() {
     multiSheet.totalRequested,
     multiSheet.totalPlaced,
     safeSheetIndex,
+    targetPerSheet,
+    targetSampleSize,
   ]);
 
   const costEstimate = useMemo(() => {
@@ -1040,6 +1067,10 @@ export default function App() {
                 cropMarks={cropMarks}
                 allowCropMarksOnPng={allowCropMarksOnPng}
                 autoCenter={autoCenter}
+                targetPerSheet={targetPerSheet}
+                gridCols={multiSheet.gridCols}
+                gridRows={multiSheet.gridRows}
+                targetSampleSize={targetSampleSize}
                 onFilesSelected={handleFilesSelected}
                 onSelectEntry={handleSelectEntry}
                 onRemoveEntry={handleRemoveEntry}
@@ -1065,6 +1096,10 @@ export default function App() {
                 onLayoutModeChange={setLayoutMode}
                 onCropMarksChange={handleCropMarksChange}
                 onAutoCenterChange={setAutoCenter}
+                onTargetPerSheetChange={(nextTarget) => {
+                  setTargetPerSheet(nextTarget);
+                  setActiveSheetIndex(0);
+                }}
               />
             </div>
 
@@ -1127,6 +1162,9 @@ export default function App() {
           cropMarks={cropMarks}
           allowCropMarksOnPng={allowCropMarksOnPng}
           zoom={zoom}
+          targetPerSheet={targetPerSheet}
+          gridCols={multiSheet.gridCols}
+          gridRows={multiSheet.gridRows}
           stats={stats}
           onSelectSheet={setActiveSheetIndex}
           onFitToOneSheet={handleFitToOneSheet}
